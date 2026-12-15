@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Waves, PanelLeft, X, Shield, ChevronLeft, ChevronRight, Layers,
-  ChevronDown, MapPin, ShieldCheck, CloudRain, PlusCircle, Crosshair, Navigation
+  ChevronDown, MapPin, ShieldCheck, CloudRain, PlusCircle, Crosshair, Navigation, Car
 } from 'lucide-react';
 import FloodMap from './components/FloodMap';
 import WeatherWidget from './components/WeatherWidget';
@@ -10,10 +10,16 @@ import ReportFormModal from './components/ReportFormModal';
 import AdminDashboard from './components/AdminDashboard';
 import RainSimulatorPanel from './components/RainSimulatorPanel';
 import ProximityRiskCard from './components/ProximityRiskCard';
+import LocationSearchBar from './components/LocationSearchBar';
 import { DataService } from './lib/dataService';
 import { isSupabaseConfigured } from './lib/supabase';
 import { fetchLiveWeatherAndAlerts, buildFallbackWeather, getWeatherAlertStatus } from './lib/weather';
-import { getSeverityMeta, HISTORICAL_HOTSPOTS, evaluateHotspotRisk } from './lib/geo';
+import {
+  getSeverityMeta,
+  HISTORICAL_HOTSPOTS,
+  evaluateHotspotRisk,
+  getHotspotPassability
+} from './lib/geo';
 
 export default function App() {
   const [reports, setReports] = useState([]);
@@ -25,7 +31,9 @@ export default function App() {
   const [flyTarget, setFlyTarget] = useState(null);
   const [sidebarOpenMobile, setSidebarOpenMobile] = useState(false);
   const [sidebarCollapsedDesktop, setSidebarCollapsedDesktop] = useState(false);
-  const [layersCollapsed, setLayersCollapsed] = useState(false);
+  const [layersCollapsed, setLayersCollapsed] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth < 768
+  );
   const [basemap, setBasemap] = useState('osm');
   const [layerVisibility, setLayerVisibility] = useState({
     reports: true,
@@ -94,10 +102,11 @@ export default function App() {
   }, [reports, activeFilter]);
 
   const hotspotEvaluations = useMemo(() => {
-    return HISTORICAL_HOTSPOTS.map((hs) => ({
-      ...hs,
-      eval: evaluateHotspotRisk(hs, simDuration, simIntensity, musiHighTide)
-    })).sort((a, b) => {
+    return HISTORICAL_HOTSPOTS.map((hs) => {
+      const evalRes = evaluateHotspotRisk(hs, simDuration, simIntensity, musiHighTide);
+      const passability = getHotspotPassability(hs.estDepthCm, evalRes.level);
+      return { ...hs, eval: evalRes, passability };
+    }).sort((a, b) => {
       const rank = { flood: 0, watch: 1, safe: 2 };
       return rank[a.eval.level] - rank[b.eval.level];
     });
@@ -216,13 +225,25 @@ export default function App() {
         showToast('Lokasi ditemukan! Menampilkan potensi banjir radius 2 km.', 'success');
       },
       () => {
-        // Fallback jika izin GPS ditolak atau testing dari luar Palembang
         setPickPurpose('proximity');
         setIsPickMode(true);
         showToast('Izin GPS dibatasi. Klik di mana saja pada peta Palembang untuk cek radius 2 km.', 'warning');
       },
       { timeout: 6000 }
     );
+  };
+
+  const handleSelectDestination = (dest) => {
+    setSelectedReportId(null);
+    setSidebarOpenMobile(false);
+    setUserLocation({
+      lat: dest.lat,
+      lng: dest.lng,
+      isSimulated: true,
+      label: dest.name
+    });
+    setFlyTarget({ lat: dest.lat, lng: dest.lng, zoom: 14, ts: Date.now() });
+    showToast(`Mengecek potensi banjir radius 2 km di sekitar ${dest.name}.`, 'success');
   };
 
   return (
@@ -245,7 +266,7 @@ export default function App() {
           if (pickPurpose === 'proximity') {
             setUserLocation({ lat, lng, isSimulated: true });
             setFlyTarget({ lat, lng, zoom: 14, ts: Date.now() });
-            showToast(`Menampilkan radar banjir 2 km sekitar titik pilihan.`, 'success');
+            showToast('Menampilkan radar banjir 2 km sekitar titik pilihan.', 'success');
           } else {
             setPickedCoords({ lat, lng });
             setReportModalOpen(true);
@@ -258,8 +279,17 @@ export default function App() {
       {isPickMode && (
         <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 bg-blue-600 text-white px-4 py-2.5 rounded-full shadow-xl flex items-center gap-3">
           <Crosshair className="w-4 h-4 animate-pulse" />
-          <span className="text-xs sm:text-sm font-medium">Klik lokasi banjir di peta</span>
-          <button type="button" onClick={() => { setIsPickMode(false); if (pickPurpose === 'report') setReportModalOpen(true); }} className="bg-white/20 px-2.5 py-1 rounded-full text-xs font-bold">
+          <span className="text-xs sm:text-sm font-medium">
+            {pickPurpose === 'proximity' ? 'Klik titik di peta untuk cek radius 2 km' : 'Klik lokasi banjir di peta'}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setIsPickMode(false);
+              if (pickPurpose === 'report') setReportModalOpen(true);
+            }}
+            className="bg-white/20 px-2.5 py-1 rounded-full text-xs font-bold"
+          >
             Batal
           </button>
         </div>
@@ -267,23 +297,26 @@ export default function App() {
 
       {/* Floating Header */}
       <header className="fixed top-3 left-3 right-3 z-30 pointer-events-none">
-        <div className="pointer-events-auto bg-white/95 backdrop-blur-md border border-slate-200/80 shadow-lg rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="pointer-events-auto bg-white/95 backdrop-blur-md border border-slate-200/80 shadow-lg rounded-2xl px-3 py-2 sm:px-3.5 sm:py-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <button type="button" onClick={() => setSidebarOpenMobile((o) => !o)} className="lg:hidden p-2 rounded-xl bg-slate-100 text-slate-700">
               <PanelLeft className="w-4 h-4" />
             </button>
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-cyan-500 flex items-center justify-center text-white shadow-sm">
-              <Waves className="w-5 h-5" />
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br from-blue-600 to-cyan-500 flex items-center justify-center text-white shadow-sm shrink-0">
+              <Waves className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div>
-              <h1 className="text-sm sm:text-base font-bold text-slate-900 leading-tight">Pantau Banjir &amp; Risiko Wilayah</h1>
-              <p className="text-[11px] text-slate-500">
+              <h1 className="text-xs sm:text-base font-bold text-slate-900 leading-tight">Pantau Banjir &amp; Risiko Wilayah</h1>
+              <p className="text-[10px] sm:text-[11px] text-slate-500">
                 Kota Palembang • {isSupabaseConfigured ? 'Live Supabase' : 'Mode Lokal'}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1 overflow-x-auto py-0.5">
+          {/* Search Destination Bar */}
+          <LocationSearchBar onSelectDestination={handleSelectDestination} onToast={showToast} />
+
+          <div className="hidden xl:flex items-center gap-1 overflow-x-auto py-0.5">
             {[
               { id: 'all', label: 'Semua' },
               { id: 'high', label: 'Tinggi', dot: 'bg-red-500' },
@@ -308,12 +341,12 @@ export default function App() {
           <div className="hidden md:flex items-center gap-2">
             <div className="flex items-center gap-1.5 bg-red-50 border border-red-100 px-2.5 py-1.5 rounded-xl">
               <MapPin className="w-3.5 h-3.5 text-red-600" />
-              <span className="text-[11px] text-slate-500">Titik Aktif</span>
+              <span className="text-[11px] text-slate-500">Aktif</span>
               <span className="text-xs font-bold text-red-700">{activeCount}</span>
             </div>
             <div className="flex items-center gap-1.5 bg-emerald-50 border border-emerald-100 px-2.5 py-1.5 rounded-xl">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-              <span className="text-[11px] text-slate-500">Terverifikasi</span>
+              <span className="text-[11px] text-slate-500">Verif</span>
               <span className="text-xs font-bold text-emerald-700">{verifiedCount}</span>
             </div>
             <div className={`flex items-center gap-1.5 border px-2.5 py-1.5 rounded-xl ${weatherAlert.headerBox}`}>
@@ -326,7 +359,7 @@ export default function App() {
 
       {/* Collapsible Left Sidebar */}
       <aside
-        className={`fixed top-[84px] left-3 bottom-[232px] w-[320px] max-w-[calc(100vw-24px)] z-20 transition-transform duration-300 flex flex-col ${
+        className={`fixed top-[120px] sm:top-[84px] left-3 bottom-[84px] lg:bottom-[232px] w-[320px] max-w-[calc(100vw-24px)] z-30 lg:z-20 transition-transform duration-300 flex flex-col ${
           sidebarOpenMobile ? 'translate-x-0' : '-translate-x-[350px]'
         } ${sidebarCollapsedDesktop ? 'lg:-translate-x-[332px]' : 'lg:translate-x-0'}`}
       >
@@ -378,9 +411,12 @@ export default function App() {
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-500 line-clamp-2 mt-1">{hs.cause}</p>
-                  <div className="flex items-center justify-between text-[10px] text-slate-400 mt-2 pt-1.5 border-t border-slate-100">
-                    <span>{hs.subDas}</span>
-                    <span>Ambang: {hs.eval.effectiveThreshold} mm</span>
+                  <div className="flex items-center justify-between gap-1 text-[10px] mt-2 pt-1.5 border-t border-slate-100">
+                    <span className={`px-1.5 py-0.5 rounded border font-semibold inline-flex items-center gap-1 ${hs.passability.badgeClass}`}>
+                      <Car className="w-2.5 h-2.5" />
+                      {hs.passability.shortLabel}
+                    </span>
+                    <span className="text-slate-400">Ambang: {hs.eval.effectiveThreshold} mm</span>
                   </div>
                 </button>
               ))
@@ -439,8 +475,8 @@ export default function App() {
         </button>
       </aside>
 
-      {/* Layer Control (Bottom Left) */}
-      <section className="fixed bottom-3 left-3 z-20 w-[300px] max-w-[calc(100vw-160px)] bg-white/95 backdrop-blur-md border border-slate-200/80 shadow-lg rounded-2xl overflow-hidden">
+      {/* Layer Control (Bottom Left - Hidden on smallest mobile when detail card open) */}
+      <section className="fixed bottom-3 left-3 z-20 hidden sm:block w-[290px] bg-white/95 backdrop-blur-md border border-slate-200/80 shadow-lg rounded-2xl overflow-hidden">
         <button type="button" onClick={() => setLayersCollapsed((c) => !c)} className="w-full px-3.5 py-2.5 flex items-center justify-between bg-slate-50/80 text-xs font-bold text-slate-800">
           <span className="flex items-center gap-2"><Layers className="w-4 h-4 text-blue-600" />Kontrol Layer Peta</span>
           <ChevronDown className={`w-4 h-4 text-slate-500 transition-transform ${layersCollapsed ? 'rotate-180' : ''}`} />
@@ -492,21 +528,44 @@ export default function App() {
 
       <WeatherWidget weather={weather} onRefresh={() => { loadWeather(); showToast('Data cuaca diperbarui.', 'info'); }} />
 
-      <RainSimulatorPanel
-        durationHours={simDuration}
-        intensityMm={simIntensity}
-        musiHighTide={musiHighTide}
-        summary={hotspotSummary}
-        onChangeDuration={setSimDuration}
-        onChangeIntensity={setSimIntensity}
-        onToggleTide={setMusiHighTide}
-        onSyncLiveWeather={() => {
-          const liveRate = Math.max(5, Math.min(50, Math.round((weather.currentMm || 10) / 5) * 5 || 10));
-          setSimIntensity(liveRate);
-          setSimDuration(1);
-          showToast(`Disinkronkan dengan curah hujan saat ini (${weather.currentMm} mm).`, 'info');
-        }}
-      />
+      {!selectedReport && !userLocation && (
+        <RainSimulatorPanel
+          durationHours={simDuration}
+          intensityMm={simIntensity}
+          musiHighTide={musiHighTide}
+          summary={hotspotSummary}
+          onChangeDuration={setSimDuration}
+          onChangeIntensity={setSimIntensity}
+          onToggleTide={setMusiHighTide}
+          onSyncLiveWeather={() => {
+            const liveRate = Math.max(5, Math.min(50, Math.round((weather.currentMm || 10) / 5) * 5 || 10));
+            setSimIntensity(liveRate);
+            setSimDuration(1);
+            showToast(`Disinkronkan dengan curah hujan saat ini (${weather.currentMm} mm).`, 'info');
+          }}
+        />
+      )}
+
+      {/* Keep Simulator visible on desktop even when Proximity/Report card is open */}
+      {(selectedReport || userLocation) && (
+        <div className="hidden sm:block">
+          <RainSimulatorPanel
+            durationHours={simDuration}
+            intensityMm={simIntensity}
+            musiHighTide={musiHighTide}
+            summary={hotspotSummary}
+            onChangeDuration={setSimDuration}
+            onChangeIntensity={setSimIntensity}
+            onToggleTide={setMusiHighTide}
+            onSyncLiveWeather={() => {
+              const liveRate = Math.max(5, Math.min(50, Math.round((weather.currentMm || 10) / 5) * 5 || 10));
+              setSimIntensity(liveRate);
+              setSimDuration(1);
+              showToast(`Disinkronkan dengan curah hujan saat ini (${weather.currentMm} mm).`, 'info');
+            }}
+          />
+        </div>
+      )}
 
       <ReportDetailCard
         report={selectedReport}
@@ -535,11 +594,11 @@ export default function App() {
       )}
 
       {/* Bottom Right Action Buttons: Cek Sekitar Saya + Lapor Banjir */}
-      <div className="fixed bottom-4 right-4 z-30 flex items-center gap-2">
+      <div className="fixed bottom-3 right-3 sm:bottom-4 sm:right-4 z-30 flex items-center gap-2">
         <button
           type="button"
           onClick={handleCheckMyLocation}
-          className="flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 font-bold text-xs sm:text-sm px-4 py-3.5 rounded-full shadow-lg transition"
+          className="flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 font-bold text-xs sm:text-sm px-3.5 py-2.5 sm:px-4 sm:py-3.5 rounded-full shadow-lg transition"
           title="Cek potensi banjir di sekitar lokasi Anda"
         >
           <Navigation className="w-4 h-4 text-blue-600" />
@@ -548,9 +607,9 @@ export default function App() {
         <button
           type="button"
           onClick={() => setReportModalOpen(true)}
-          className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm px-5 py-3.5 rounded-full shadow-xl transition"
+          className="flex items-center gap-1.5 sm:gap-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm px-4 py-2.5 sm:px-5 sm:py-3.5 rounded-full shadow-xl transition"
         >
-          <PlusCircle className="w-5 h-5" />
+          <PlusCircle className="w-4 h-4 sm:w-5 sm:h-5" />
           <span>Lapor Banjir</span>
         </button>
       </div>

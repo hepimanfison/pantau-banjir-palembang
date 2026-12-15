@@ -8,6 +8,8 @@ import {
   RIVERS_GEOJSON,
   HISTORICAL_HOTSPOTS,
   evaluateHotspotRisk,
+  getHotspotPassability,
+  getGoogleMapsUrl,
   getSeverityMeta
 } from '../lib/geo';
 
@@ -93,8 +95,9 @@ export default function FloodMap({
         iconSize: [30, 30],
         iconAnchor: [15, 15]
       });
+      const gmaps = getGoogleMapsUrl(fac.lat, fac.lng);
       L.marker([fac.lat, fac.lng], { icon })
-        .bindPopup(`<div style="min-width:180px;"><div style="font-size:10px;font-weight:700;color:${bg};text-transform:uppercase;">${isHosp ? 'Fasilitas Kesehatan' : 'Posko Evakuasi'}</div><div style="font-size:12px;font-weight:700;margin-top:2px;">${escapeHtml(fac.name)}</div><div style="font-size:11px;color:#475569;margin-top:2px;">${escapeHtml(fac.address)}</div><div style="font-size:11px;margin-top:4px;">${escapeHtml(fac.info)}</div></div>`)
+        .bindPopup(`<div style="min-width:190px;font-family:Inter,sans-serif;"><div style="font-size:10px;font-weight:700;color:${bg};text-transform:uppercase;">${isHosp ? 'Fasilitas Kesehatan' : 'Posko Evakuasi'}</div><div style="font-size:12px;font-weight:700;margin-top:2px;">${escapeHtml(fac.name)}</div><div style="font-size:11px;color:#475569;margin-top:2px;">${escapeHtml(fac.address)}</div><div style="font-size:11px;margin-top:4px;">${escapeHtml(fac.info)}</div><a href="${gmaps}" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-top:6px;font-size:11px;font-weight:700;color:#2563eb;text-decoration:underline;">Buka Rute di Google Maps &rarr;</a></div>`)
         .addTo(groupsRef.current.facilities);
     });
 
@@ -169,6 +172,8 @@ export default function FloodMap({
 
     HISTORICAL_HOTSPOTS.forEach((hs) => {
       const evalRes = evaluateHotspotRisk(hs, simDuration, simIntensity, musiHighTide);
+      const passability = getHotspotPassability(hs.estDepthCm, evalRes.level);
+      const gmaps = getGoogleMapsUrl(hs.lat, hs.lng);
       const isAlert = evalRes.level === 'flood';
       const marker = L.circleMarker([hs.lat, hs.lng], {
         radius: isAlert ? 11 : 8,
@@ -178,16 +183,20 @@ export default function FloodMap({
         fillOpacity: isAlert ? 0.95 : 0.85
       });
       marker.bindPopup(`
-        <div style="font-family:Inter,sans-serif;min-width:220px;max-width:260px;">
+        <div style="font-family:Inter,sans-serif;min-width:225px;max-width:265px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px;">
             <span style="font-size:10px;font-weight:700;text-transform:uppercase;color:${evalRes.color};">${evalRes.label}</span>
             <span style="font-size:10px;color:#64748b;">${escapeHtml(hs.subDas)}</span>
           </div>
           <div style="font-size:12px;font-weight:700;color:#0f172a;">${escapeHtml(hs.name)}</div>
-          <div style="font-size:11px;color:#475569;margin-top:4px;"><strong>Penyebab Historis:</strong> ${escapeHtml(hs.cause)}</div>
+          <div style="margin-top:5px;padding:4px 7px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;font-size:10px;font-weight:700;color:${passability.dotColor};">
+            Akses: ${escapeHtml(passability.label)} (Est. ${escapeHtml(hs.estDepthCm)})
+          </div>
+          <div style="font-size:11px;color:#475569;margin-top:5px;"><strong>Penyebab:</strong> ${escapeHtml(hs.cause)}</div>
           <div style="font-size:11px;color:#0369a1;margin-top:4px;"><strong>Rute Alternatif:</strong> ${escapeHtml(hs.altRoute)}</div>
-          <div style="font-size:10px;color:#64748b;margin-top:6px;padding-top:4px;border-top:1px solid #e2e8f0;">
-            Simulasi ${evalRes.totalRainMm} mm vs ambang ${evalRes.effectiveThreshold} mm${hs.tidalSensitive && musiHighTide ? ' (faktor pasang Musi)' : ''}
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-top:7px;padding-top:5px;border-top:1px solid #e2e8f0;">
+            <span style="font-size:10px;color:#64748b;">${evalRes.totalRainMm} mm vs ambang ${evalRes.effectiveThreshold} mm</span>
+            <a href="${gmaps}" target="_blank" rel="noopener noreferrer" style="font-size:10px;font-weight:700;color:#2563eb;text-decoration:underline;">Google Maps &rarr;</a>
           </div>
         </div>
       `);
@@ -226,7 +235,7 @@ export default function FloodMap({
     grp.clearLayers();
     if (!userLocation) return;
 
-    const { lat, lng } = userLocation;
+    const { lat, lng, label } = userLocation;
     L.circle([lat, lng], {
       radius: 2000,
       color: '#2563eb',
@@ -243,7 +252,7 @@ export default function FloodMap({
       iconAnchor: [10, 10]
     });
     L.marker([lat, lng], { icon: userIcon })
-      .bindPopup('<div style="font-size:12px;font-weight:700;color:#1d4ed8;">Posisi Anda (Radius Pantau 2 km)</div>')
+      .bindPopup(`<div style="font-size:12px;font-weight:700;color:#1d4ed8;">${escapeHtml(label || 'Posisi Anda')} (Radius Pantau 2 km)</div>`)
       .addTo(grp);
   }, [userLocation]);
 

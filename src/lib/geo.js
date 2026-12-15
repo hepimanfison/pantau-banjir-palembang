@@ -397,3 +397,75 @@ export function formatDistanceId(km) {
   if (km < 1) return `${Math.round(km * 1000)} m`;
   return `${km.toFixed(1)} km`;
 }
+
+export const PALEMBANG_LANDMARKS = [
+  { id: 'lm-ampera', name: 'Jembatan Ampera', area: 'Pusat Kota / Sungai Musi', lat: -2.9917, lng: 104.7635 },
+  { id: 'lm-pasar16', name: 'Pasar 16 Ilir', area: 'Ilir Timur I', lat: -2.9896, lng: 104.7646 },
+  { id: 'lm-jakabaring', name: 'Jakabaring Sport City (JSC)', area: 'Seberang Ulu I', lat: -3.0165, lng: 104.7915 },
+  { id: 'lm-unsri', name: 'Universitas Sriwijaya (Kampus Bukit)', area: 'Bukit Besar', lat: -2.9852, lng: 104.7322 },
+  { id: 'lm-picon', name: 'Palembang Icon Mall (Jl. POM IX)', area: 'Ilir Barat I', lat: -2.9776, lng: 104.7429 },
+  { id: 'lm-ptc', name: 'Palembang Trade Center (PTC Mall)', area: 'Jl. R. Soekamto', lat: -2.9508, lng: 104.7615 },
+  { id: 'lm-smb2', name: 'Bandara Sultan Mahmud Badaruddin II', area: 'Talang Betutu', lat: -2.8983, lng: 104.7000 },
+  { id: 'lm-kertapati', name: 'Stasiun Kertapati', area: 'Kertapati', lat: -3.0258, lng: 104.7453 },
+  { id: 'lm-bkb', name: 'Benteng Kuto Besak (BKB)', area: '19 Ilir', lat: -2.9911, lng: 104.7600 },
+  { id: 'lm-pim', name: 'Palembang Indah Mall (PIM)', area: 'Jl. Letkol Iskandar', lat: -2.9844, lng: 104.7568 }
+];
+
+export const EMERGENCY_CONTACTS = [
+  { label: 'Darurat 112', sub: 'Pemkot / BPBD', phone: '112', colorClass: 'bg-red-600 hover:bg-red-700 text-white' },
+  { label: 'Basarnas 115', sub: 'Evakuasi Air', phone: '115', colorClass: 'bg-orange-500 hover:bg-orange-600 text-white' },
+  { label: 'Damkar 113', sub: 'Penyelamatan', phone: '113', colorClass: 'bg-slate-800 hover:bg-slate-900 text-white' }
+];
+
+export function getVehiclePassability(depthCm, status = 'active') {
+  if (status === 'receded' || Number(depthCm) <= 10) {
+    return {
+      label: 'Aman Semua Kendaraan',
+      shortLabel: 'Aman Melintas',
+      badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      dotColor: '#10b981'
+    };
+  }
+  if (Number(depthCm) <= 25) {
+    return {
+      label: 'Motor Hati-hati (Genangan Rendah)',
+      shortLabel: 'Motor Hati-hati',
+      badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+      dotColor: '#f59e0b'
+    };
+  }
+  if (Number(depthCm) <= 45) {
+    return {
+      label: 'Motor Berisiko Mogok (Mobil Masih Bisa)',
+      shortLabel: 'Motor Berisiko',
+      badgeClass: 'bg-orange-50 text-orange-800 border-orange-200',
+      dotColor: '#f97316'
+    };
+  }
+  return {
+    label: 'Putar Balik (Hanya Mobil Tinggi / SUV)',
+    shortLabel: 'Putar Balik',
+    badgeClass: 'bg-red-50 text-red-700 border-red-200',
+    dotColor: '#ef4444'
+  };
+}
+
+export function getHotspotPassability(estDepthCm, level) {
+  if (level === 'safe') {
+    return getVehiclePassability(5, 'active');
+  }
+  if (level === 'watch') {
+    return getVehiclePassability(20, 'active');
+  }
+  const nums = String(estDepthCm || '').match(/\d+/g);
+  const maxCm = nums ? Math.max(...nums.map(Number)) : 50;
+  return getVehiclePassability(maxCm, 'active');
+}
+
+export function getGoogleMapsUrl(lat, lng) {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lat},${lng}`)}`;
+}
+
+export function buildWhatsAppShareUrl(text) {
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}

@@ -1,14 +1,40 @@
 import React from 'react';
-import { X, BadgeCheck, AlertTriangle, Droplets, Sun } from 'lucide-react';
-import { getSeverityMeta } from '../lib/geo';
+import {
+  X,
+  BadgeCheck,
+  AlertTriangle,
+  Droplets,
+  Sun,
+  Car,
+  ExternalLink,
+  MessageCircle
+} from 'lucide-react';
+import {
+  getSeverityMeta,
+  getVehiclePassability,
+  getGoogleMapsUrl,
+  buildWhatsAppShareUrl
+} from '../lib/geo';
 
 export default function ReportDetailCard({ report, currentRainMm, userVote, onClose, onVote }) {
   if (!report) return null;
   const meta = getSeverityMeta(report.severity, report.status);
+  const passability = getVehiclePassability(report.water_depth_cm, report.status);
+  const mapsUrl = getGoogleMapsUrl(report.latitude, report.longitude);
+
+  const waText = [
+    `*Laporan Banjir Palembang — ${report.location_name}*`,
+    `Status: ${report.status === 'receded' ? 'Sudah Surut' : `Keparahan ${meta.label}`}`,
+    `Estimasi Tinggi Air: ${report.water_depth_cm} cm`,
+    `Akses Kendaraan: ${passability.label}`,
+    report.description ? `Catatan: ${report.description}` : '',
+    `Lokasi Maps: ${mapsUrl}`,
+    'Pantau live: https://pantau-banjir-palembang.pages.dev'
+  ].filter(Boolean).join('\n');
 
   return (
-    <section className="fixed bottom-20 right-3 z-30 w-[356px] max-w-[calc(100vw-24px)] max-h-[calc(100vh-120px)] bg-white/98 backdrop-blur-md border border-slate-200 shadow-2xl rounded-2xl overflow-hidden flex flex-col">
-      <div className="relative h-40 bg-gradient-to-br from-slate-700 to-slate-900 shrink-0">
+    <section className="fixed bottom-16 left-2 right-2 sm:left-auto sm:bottom-20 sm:right-3 z-30 sm:w-[360px] max-h-[70vh] sm:max-h-[calc(100vh-120px)] bg-white/98 backdrop-blur-md border border-slate-200 shadow-2xl rounded-2xl overflow-hidden flex flex-col">
+      <div className="relative h-36 sm:h-40 bg-gradient-to-br from-slate-700 to-slate-900 shrink-0">
         {report.photo_url ? (
           <img src={report.photo_url} alt={report.location_name} className="w-full h-full object-cover" />
         ) : (
@@ -46,6 +72,12 @@ export default function ReportDetailCard({ report, currentRainMm, userVote, onCl
       </div>
 
       <div className="p-4 overflow-y-auto custom-scrollbar space-y-3">
+        {/* Kelayakan Kendaraan */}
+        <div className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-2 ${passability.badgeClass}`}>
+          <Car className="w-4 h-4 shrink-0" />
+          <span>{passability.label}</span>
+        </div>
+
         {report.in_risk_zone && (
           <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
@@ -67,6 +99,28 @@ export default function ReportDetailCard({ report, currentRainMm, userVote, onCl
         <div>
           <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Kondisi Akses Jalan</span>
           <p className="text-xs text-slate-700 leading-relaxed mt-1">{report.description || 'Tidak ada keterangan tambahan.'}</p>
+        </div>
+
+        {/* Google Maps & Share WA */}
+        <div className="grid grid-cols-2 gap-2">
+          <a
+            href={mapsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition"
+          >
+            <ExternalLink className="w-3.5 h-3.5 text-blue-600" />
+            <span>Buka di Maps</span>
+          </a>
+          <a
+            href={buildWhatsAppShareUrl(waText)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition"
+          >
+            <MessageCircle className="w-3.5 h-3.5" />
+            <span>Share WA</span>
+          </a>
         </div>
 
         <div className="pt-2 border-t border-slate-100 space-y-2.5">

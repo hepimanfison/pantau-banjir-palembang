@@ -11,16 +11,22 @@ export default function RainSimulatorPanel({
   onToggleTide,
   onSyncLiveWeather
 }) {
-  const [minimized, setMinimized] = useState(false);
+  const [minimized, setMinimized] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth < 640
+  );
   const totalMm = durationHours * intensityMm;
 
   return (
-    <section className="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 w-[430px] max-w-[calc(100vw-24px)] bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-xl rounded-2xl overflow-hidden hidden sm:block">
+    <section className="fixed bottom-16 left-2 right-2 sm:bottom-4 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 z-20 sm:w-[430px] max-w-[calc(100vw-16px)] bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-xl rounded-2xl overflow-hidden">
       <div className="px-3.5 py-2 bg-gradient-to-r from-slate-900 to-slate-800 text-white flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
+        <button
+          type="button"
+          onClick={() => setMinimized((m) => !m)}
+          className="flex items-center gap-2 min-w-0 text-left flex-1"
+        >
           <CloudLightning className="w-4 h-4 text-amber-400 shrink-0" />
-          <span className="text-xs font-bold truncate">Simulasi Risiko Hujan (1–3 Jam)</span>
-        </div>
+          <span className="text-xs font-bold truncate">Simulasi Hujan (1–3 Jam)</span>
+        </button>
         <div className="flex items-center gap-1.5 shrink-0">
           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-500 text-white">
             {summary.flood} Rawan
@@ -106,7 +112,7 @@ export default function RainSimulatorPanel({
               <Waves className="w-3.5 h-3.5 text-sky-600" />
               <span>Sungai Musi Pasang</span>
             </label>
-            <span className="text-[10px] text-slate-400">Model indikatif 11 titik historis</span>
+            <span className="text-[10px] text-slate-400">Model indikatif 11 titik</span>
           </div>
         </div>
       )}
