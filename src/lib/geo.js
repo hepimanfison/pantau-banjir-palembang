@@ -264,10 +264,10 @@ export function getDefaultRiskLayers() {
 }
 
 export const HEALTH_AND_EVAC_FACILITIES = [
-  { id: 'fac-rsmh', name: 'RSUP Dr. Mohammad Hoesin Palembang', type: 'hospital', lat: -2.9711, lng: 104.7597, address: 'Jl. Jend. Sudirman KM 3.5, Sekip Jaya', info: 'IGD 24 Jam & RS Rujukan Utama Sumsel' },
+  { id: 'fac-rsmh', name: 'RSUP Dr. Mohammad Hoesin Palembang', type: 'hospital', lat: -2.9663, lng: 104.7498, address: 'Jl. Jend. Sudirman KM 3.5, Sekip Jaya', info: 'IGD 24 Jam & RS Rujukan Utama Sumsel' },
   { id: 'fac-bari', name: 'RSUD Palembang BARI', type: 'hospital', lat: -3.0100, lng: 104.7700, address: 'Jl. Panca Usaha No. 1, 5 Ulu', info: 'IGD 24 Jam Seberang Ulu' },
   { id: 'fac-charitas', name: 'RS Charitas KM 7 (RS Myria)', type: 'hospital', lat: -2.9399, lng: 104.7270, address: 'Jl. Kolonel H. Burlian KM 7, Sukarami', info: 'IGD 24 Jam Koridor Utara' },
-  { id: 'fac-posko-agung', name: 'Posko Evakuasi Masjid Agung Palembang', type: 'evac', lat: -2.9879, lng: 104.7603, address: 'Jl. Jend. Sudirman, 19 Ilir', info: 'Posko Siaga BPBD & Titik Kumpul' }
+  { id: 'fac-posko-agung', name: 'Posko Evakuasi Masjid Agung Palembang', type: 'evac', lat: -2.9878, lng: 104.7598, address: 'Jl. Jend. Sudirman, 19 Ilir', info: 'Posko Siaga BPBD & Titik Kumpul' }
 ];
 
 export const RIVERS_GEOJSON = {
@@ -468,4 +468,19 @@ export function getGoogleMapsUrl(lat, lng) {
 
 export function buildWhatsAppShareUrl(text) {
   return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
+
+export function getGoogleMapsDirectionsUrl(originLat, originLng, destLat, destLng, destName = '') {
+  const destination = destName
+    ? `${destName}, Palembang`
+    : `${destLat},${destLng}`;
+  const params = new URLSearchParams({
+    api: '1',
+    destination,
+    travelmode: 'driving'
+  });
+  if (originLat != null && originLng != null) {
+    params.set('origin', `${originLat},${originLng}`);
+  }
+  return `https://www.google.com/maps/dir/?${params.toString()}`;
 }

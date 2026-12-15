@@ -314,7 +314,7 @@ export default function App() {
           </div>
 
           {/* Search Destination Bar */}
-          <LocationSearchBar onSelectDestination={handleSelectDestination} onToast={showToast} />
+          <LocationSearchBar onSelectDestination={handleSelectDestination} onPickOnMap={() => { setPickPurpose('proximity'); setIsPickMode(true); }} onToast={showToast} />
 
           <div className="hidden xl:flex items-center gap-1 overflow-x-auto py-0.5">
             {[

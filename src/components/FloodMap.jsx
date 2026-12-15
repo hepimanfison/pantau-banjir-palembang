@@ -10,6 +10,7 @@ import {
   evaluateHotspotRisk,
   getHotspotPassability,
   getGoogleMapsUrl,
+  getGoogleMapsDirectionsUrl,
   getSeverityMeta
 } from '../lib/geo';
 
@@ -95,7 +96,7 @@ export default function FloodMap({
         iconSize: [30, 30],
         iconAnchor: [15, 15]
       });
-      const gmaps = getGoogleMapsUrl(fac.lat, fac.lng);
+      const gmaps = getGoogleMapsDirectionsUrl(null, null, fac.lat, fac.lng, fac.name);
       L.marker([fac.lat, fac.lng], { icon })
         .bindPopup(`<div style="min-width:190px;font-family:Inter,sans-serif;"><div style="font-size:10px;font-weight:700;color:${bg};text-transform:uppercase;">${isHosp ? 'Fasilitas Kesehatan' : 'Posko Evakuasi'}</div><div style="font-size:12px;font-weight:700;margin-top:2px;">${escapeHtml(fac.name)}</div><div style="font-size:11px;color:#475569;margin-top:2px;">${escapeHtml(fac.address)}</div><div style="font-size:11px;margin-top:4px;">${escapeHtml(fac.info)}</div><a href="${gmaps}" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-top:6px;font-size:11px;font-weight:700;color:#2563eb;text-decoration:underline;">Buka Rute di Google Maps &rarr;</a></div>`)
         .addTo(groupsRef.current.facilities);

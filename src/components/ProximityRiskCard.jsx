@@ -22,6 +22,7 @@ import {
   checkPointInRiskZones,
   getHotspotPassability,
   getGoogleMapsUrl,
+  getGoogleMapsDirectionsUrl,
   buildWhatsAppShareUrl
 } from '../lib/geo';
 
@@ -227,7 +228,7 @@ export default function ProximityRiskCard({
                 </div>
               </div>
               <a
-                href={getGoogleMapsUrl(nearestFacility.lat, nearestFacility.lng)}
+                href={getGoogleMapsDirectionsUrl(lat, lng, nearestFacility.lat, nearestFacility.lng, nearestFacility.name)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold shrink-0 inline-flex items-center gap-1"
