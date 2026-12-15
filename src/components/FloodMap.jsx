@@ -7,6 +7,7 @@ import {
   HEALTH_AND_EVAC_FACILITIES,
   RIVERS_GEOJSON,
   HISTORICAL_HOTSPOTS,
+  HOTSPOT_THRESHOLD_META,
   SAFETY_NOTICE,
   evaluateHotspotRisk,
   getHotspotPassability,
@@ -34,7 +35,8 @@ export default function FloodMap({
   forecastRainMm,
   weatherAgeMinutes,
   onSelectReport,
-  onMapPick
+  onMapPick,
+  onOpenAbout
 }) {
   const mapRef = useRef(null);
   const containerRef = useRef(null);
@@ -196,9 +198,12 @@ export default function FloodMap({
         ? '<span style="font-size:9px;font-weight:800;padding:2px 6px;border-radius:999px;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;">SIMULASI</span>'
         : '<span style="font-size:9px;font-weight:700;padding:2px 6px;border-radius:999px;background:#f1f5f9;color:#475569;">Prakiraan Terkini</span>';
 
+      const tidalNote = isSimMode && hs.tidalSensitive && musiHighTide
+        ? ` (${hs.thresholdMm} → ${evalRes.effectiveThreshold} mm saat pasang Musi)`
+        : '';
       const compareLine = evalRes.totalRainMm !== null
-        ? `${isSimMode ? 'Simulasi' : 'Prakiraan 1 jam'} ${evalRes.totalRainMm} mm vs ambang ${evalRes.effectiveThreshold} mm${isSimMode && hs.tidalSensitive && musiHighTide ? ' (pasang Musi)' : ''}`
-        : `Data cuaca tidak tersedia (ambang model: ${evalRes.effectiveThreshold} mm)`;
+        ? `${isSimMode ? 'Simulasi' : 'Prakiraan 1 jam'} ${evalRes.totalRainMm} mm vs ambang ${evalRes.effectiveThreshold} mm/1 jam${tidalNote}`
+        : `Data cuaca tidak tersedia (ambang model: ${evalRes.effectiveThreshold} mm/1 jam)`;
 
       marker.bindPopup(`
         <div style="font-family:Inter,sans-serif;min-width:230px;max-width:275px;">
@@ -213,12 +218,20 @@ export default function FloodMap({
           <div style="font-size:11px;color:#475569;margin-top:5px;"><strong>Penyebab Historis:</strong> ${escapeHtml(hs.cause)}</div>
           <div style="font-size:11px;color:#0369a1;margin-top:4px;"><strong>Saran umum (belum tentu bebas genangan):</strong> ${escapeHtml(hs.altRoute)}</div>
           <div style="font-size:10px;color:#64748b;margin-top:5px;line-height:1.35;">${escapeHtml(SAFETY_NOTICE)}</div>
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-top:7px;padding-top:5px;border-top:1px solid #e2e8f0;gap:6px;">
-            <span style="font-size:10px;color:#64748b;">${escapeHtml(compareLine)}</span>
+          <div style="font-size:10px;color:#64748b;margin-top:6px;padding-top:5px;border-top:1px solid #e2e8f0;">
+            <div>${escapeHtml(compareLine)}</div>
+            <div style="margin-top:2px;">Sumber ambang: <em>${escapeHtml(HOTSPOT_THRESHOLD_META.sumber_ambang)}</em></div>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-top:6px;gap:8px;">
+            <button type="button" data-open-about="1" style="font-size:10px;font-weight:700;color:#0f172a;text-decoration:underline;background:none;border:none;padding:0;cursor:pointer;">Penjelasan metode</button>
             <a href="${gmaps}" target="_blank" rel="noopener noreferrer" style="font-size:10px;font-weight:700;color:#2563eb;text-decoration:underline;white-space:nowrap;">Google Maps &rarr;</a>
           </div>
         </div>
       `);
+      marker.on('popupopen', (e) => {
+        const btn = e.popup.getElement()?.querySelector('[data-open-about="1"]');
+        if (btn && onOpenAbout) btn.onclick = () => onOpenAbout();
+      });
       marker.addTo(grp);
     });
   }, [isSimMode, simDuration, simIntensity, musiHighTide, forecastRainMm, weatherAgeMinutes]);
@@ -243,6 +256,10 @@ export default function FloodMap({
 
       const marker = L.marker([rep.latitude, rep.longitude], { icon });
       marker.on('click', () => onSelectReport(rep.id, true));
+      marker.on('popupopen', (e) => {
+        const btn = e.popup.getElement()?.querySelector('[data-open-about="1"]');
+        if (btn && onOpenAbout) btn.onclick = () => onOpenAbout();
+      });
       marker.addTo(grp);
     });
   }, [reports, selectedReportId, onSelectReport]);

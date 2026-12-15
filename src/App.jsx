@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Waves, PanelLeft, X, Shield, ChevronLeft, ChevronRight, Layers,
-  ChevronDown, MapPin, ShieldCheck, CloudRain, PlusCircle, Crosshair, Navigation, Car, AlertTriangle
+  ChevronDown, MapPin, ShieldCheck, CloudRain, PlusCircle, Crosshair, Navigation, Car, AlertTriangle, Info
 } from 'lucide-react';
 import FloodMap from './components/FloodMap';
 import WeatherWidget from './components/WeatherWidget';
@@ -11,6 +11,7 @@ import AdminDashboard from './components/AdminDashboard';
 import RainSimulatorPanel from './components/RainSimulatorPanel';
 import ProximityRiskCard from './components/ProximityRiskCard';
 import LocationSearchBar from './components/LocationSearchBar';
+import AboutMethodModal from './components/AboutMethodModal';
 import { DataService } from './lib/dataService';
 import { isSupabaseConfigured } from './lib/supabase';
 import {
@@ -22,6 +23,7 @@ import {
 import {
   getSeverityMeta,
   HISTORICAL_HOTSPOTS,
+  HOTSPOT_THRESHOLD_META,
   evaluateHotspotRisk,
   getHotspotPassability
 } from './lib/geo';
@@ -56,6 +58,7 @@ export default function App() {
   const [musiHighTide, setMusiHighTide] = useState(false);
 
   const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [aboutModalOpen, setAboutModalOpen] = useState(false);
   const [isPickMode, setIsPickMode] = useState(false);
   const [pickPurpose, setPickPurpose] = useState('report'); // 'report' | 'proximity'
   const [pickedCoords, setPickedCoords] = useState(null);
@@ -292,6 +295,7 @@ export default function App() {
         musiHighTide={musiHighTide}
         forecastRainMm={forecastRain1h}
         weatherAgeMinutes={weatherAgeMinutes}
+        onOpenAbout={() => setAboutModalOpen(true)}
         onSelectReport={handleSelectReport}
         onMapPick={(lat, lng) => {
           setIsPickMode(false);
@@ -364,7 +368,7 @@ export default function App() {
             <div>
               <h1 className="text-xs sm:text-base font-bold text-slate-900 leading-tight">Pantau Banjir &amp; Risiko Wilayah</h1>
               <p className="text-[10px] sm:text-[11px] text-slate-500">
-                Kota Palembang • {isSimMode ? 'Mode Simulasi' : 'Kondisi Terkini'}
+                Proyek warga independen • Bukan kanal resmi Pemkot/BPBD/BMKG
               </p>
             </div>
           </div>
@@ -416,6 +420,15 @@ export default function App() {
               <span className={`text-xs font-bold ${weatherAlert.headerText}`}>{weatherAlert.shortLabel}</span>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={() => setAboutModalOpen(true)}
+            aria-label="Tentang dan Metode"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition shrink-0"
+          >
+            <Info className="w-3.5 h-3.5 text-blue-600" />
+            <span className="hidden sm:inline">Tentang &amp; Metode</span>
+          </button>
         </div>
       </header>
 
@@ -456,7 +469,11 @@ export default function App() {
 
           <div className="flex-1 overflow-y-auto custom-scrollbar p-2.5 space-y-2">
             {sidebarTab === 'hotspots' ? (
-              hotspotEvaluations.map((hs) => (
+              <>
+                <div className="p-2 rounded-xl bg-slate-50 border border-slate-200 text-[10px] text-slate-600 leading-snug">
+                  <strong>Sumber:</strong> {HOTSPOT_THRESHOLD_META.sumber_titik}. Ambang mm/1 jam: <em>{HOTSPOT_THRESHOLD_META.sumber_ambang}</em>.
+                </div>
+                {hotspotEvaluations.map((hs) => (
                 <button
                   key={hs.id}
                   type="button"
@@ -478,10 +495,11 @@ export default function App() {
                       <Car className="w-2.5 h-2.5" />
                       {hs.passability.shortLabel}
                     </span>
-                    <span className="text-slate-400">Ambang: {hs.eval.effectiveThreshold} mm</span>
+                    <span className="text-slate-400">Ambang: {hs.eval.effectiveThreshold} mm/1 jam</span>
                   </div>
                 </button>
-              ))
+                ))}
+              </>
             ) : filteredReports.length === 0 ? (
               <div className="text-center py-10 px-4">
                 <p className="text-xs font-semibold text-slate-700">
@@ -684,6 +702,8 @@ export default function App() {
         onSubmitReport={handleSubmitReport}
         onToast={showToast}
       />
+
+      <AboutMethodModal isOpen={aboutModalOpen} onClose={() => setAboutModalOpen(false)} />
 
       {/* Login Admin Modal */}
       {loginModalOpen && (

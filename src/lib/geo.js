@@ -12,6 +12,15 @@ export const RISK_STYLE_MAP = {
  * thresholdMm: ambang batas akumulasi hujan indikatif (mm) sebelum genangan mulai terbentuk
  * tidalSensitive: apakah lokasi terpengaruh langsung pasang Sungai Musi (backwater)
  */
+export const HOTSPOT_THRESHOLD_META = {
+  sumber_titik: 'Daftar 11 titik prioritas penanganan genangan Kota Palembang',
+  sumber_ambang: 'Perkiraan pengembang, belum divalidasi',
+  durasi_ambang: '1 jam (atau akumulasi 1–3 jam pada simulasi)',
+  metode_ambang: 'Membandingkan akumulasi hujan (mm) terhadap ambang indikatif; titik sensitif pasang Musi turun ~28% saat skenario pasang aktif.',
+  tanggal_tinjau: '15 Des 2026',
+  keyakinan: 'Rendah (indikatif)'
+};
+
 export const HISTORICAL_HOTSPOTS = [
   {
     id: 'hs-simpang-polda',
