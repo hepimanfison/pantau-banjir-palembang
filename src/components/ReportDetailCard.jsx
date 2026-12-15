@@ -12,14 +12,16 @@ import {
 import {
   SAFETY_NOTICE,
   getSeverityMeta,
+  getReportTrustLabel,
   getVehiclePassability,
   getGoogleMapsUrl,
   buildWhatsAppShareUrl
 } from '../lib/geo';
 
-export default function ReportDetailCard({ report, currentRainMm, userVote, onClose, onVote }) {
+export default function ReportDetailCard({ report, allReports = [], currentRainMm, userVote, onClose, onVote }) {
   if (!report) return null;
   const meta = getSeverityMeta(report.severity, report.status);
+  const trust = getReportTrustLabel(report, allReports);
   const passability = getVehiclePassability(report.water_depth_cm, report.status);
   const mapsUrl = getGoogleMapsUrl(report.latitude, report.longitude);
 
@@ -56,12 +58,10 @@ export default function ReportDetailCard({ report, currentRainMm, userVote, onCl
           <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold shadow-sm ${meta.badgeClass}`}>
             {report.status === 'receded' ? 'Sudah Surut' : `Keparahan: ${meta.label}`}
           </span>
-          {report.is_verified && (
-            <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500 text-white shadow-sm flex items-center gap-1">
-              <BadgeCheck className="w-3.5 h-3.5" />
-              Ditinjau Pengelola
-            </span>
-          )}
+          <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold shadow-sm flex items-center gap-1 ${trust.badgeClass}`}>
+            <BadgeCheck className="w-3.5 h-3.5" />
+            {trust.label}
+          </span>
         </div>
         <div className="absolute bottom-3 left-3 right-3 text-white">
           <h3 className="text-sm font-bold leading-snug">{report.location_name}</h3>
@@ -133,14 +133,13 @@ export default function ReportDetailCard({ report, currentRainMm, userVote, onCl
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-800">Validasi Kondisi Warga</span>
             <span className={`text-[11px] ${userVote ? 'font-semibold text-blue-600' : 'text-slate-500'}`}>
-              {userVote ? (userVote === 'still' ? 'Anda pilih: Masih Banjir' : 'Anda pilih: Sudah Surut') : '1 suara / browser'}
+              {userVote ? (userVote === 'still' ? 'Pilihan Anda: Masih Banjir (klik untuk ubah)' : 'Pilihan Anda: Sudah Surut (klik untuk ubah)') : '1 suara / perangkat'}
             </span>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              disabled={Boolean(userVote)}
-              onClick={() => onVote('still')}
+                            onClick={() => onVote('still')}
               className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold transition disabled:opacity-50"
             >
               <Droplets className="w-4 h-4" />
@@ -149,8 +148,7 @@ export default function ReportDetailCard({ report, currentRainMm, userVote, onCl
             </button>
             <button
               type="button"
-              disabled={Boolean(userVote)}
-              onClick={() => onVote('receded')}
+                            onClick={() => onVote('receded')}
               className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold transition disabled:opacity-50"
             >
               <Sun className="w-4 h-4" />
@@ -158,7 +156,7 @@ export default function ReportDetailCard({ report, currentRainMm, userVote, onCl
               <span className="px-1.5 py-0.5 rounded-full bg-emerald-200/80 text-[11px]">{report.receded_count}</span>
             </button>
           </div>
-          <p className="text-[10px] text-slate-400">Otomatis berubah menjadi <strong>Sudah Surut</strong> jika suara "Sudah Surut" &ge; 5 dan lebih banyak dari "Masih Banjir".</p>
+          <p className="text-[10px] text-slate-400">Laporan berlaku 3 jam (diperpanjang +2 jam tiap konfirmasi Masih Banjir). Berubah menjadi <strong>Sudah Surut</strong> jika konfirmasi "Sudah Surut" &ge; 2.</p>
         </div>
       </div>
     </section>

@@ -24,6 +24,7 @@ export const HOTSPOT_THRESHOLD_META = {
 export const HISTORICAL_HOTSPOTS = [
   {
     id: 'hs-simpang-polda',
+    sitajirCctv: 'KR. Polda',
     estDepthCm: '40–60 cm',
     name: 'Simpang Polda – Jl. Demang Lebar Daun (UIGM)',
     subDas: 'Sub-DAS Bendung',
@@ -48,6 +49,7 @@ export const HISTORICAL_HOTSPOTS = [
   },
   {
     id: 'hs-mayor-ruslan',
+    sitajirCctv: 'Jl. Dr. M. Isa dan Jl. Mayor Ruslan (SimpangTiga)',
     estDepthCm: '35–55 cm',
     name: 'Jl. Mayor Ruslan (Kolam IBA) – Bay Salim',
     subDas: 'Sub-DAS Bendung',
@@ -60,6 +62,7 @@ export const HISTORICAL_HOTSPOTS = [
   },
   {
     id: 'hs-sekip',
+    sitajirCctv: 'Jl. Ampibi (Pasar Amphibi)',
     estDepthCm: '45–70 cm',
     name: 'Kawasan Sekip & Jl. Amphibi',
     subDas: 'Sub-DAS Bendung',
@@ -72,6 +75,7 @@ export const HISTORICAL_HOTSPOTS = [
   },
   {
     id: 'hs-siti-khodijah',
+    sitajirCctv: 'KR. Siti Khodijah',
     estDepthCm: '40–65 cm',
     name: 'Jl. Demang Lebar Daun (RS Islam Siti Khodijah)',
     subDas: 'Sub-DAS Lambidaro',
@@ -132,6 +136,7 @@ export const HISTORICAL_HOTSPOTS = [
   },
   {
     id: 'hs-ra-rozak',
+    sitajirCctv: 'Jl. Residen Abdul Rozak (Simpang Celentang)',
     estDepthCm: '30–50 cm',
     name: 'Jl. R.A. Rozak (Kumbang & Sekitarnya)',
     subDas: 'Sub-DAS Buah',
@@ -552,4 +557,30 @@ export function getGoogleMapsDirectionsUrl(originLat, originLng, destLat, destLn
     params.set('origin', `${originLat},${originLng}`);
   }
   return `https://www.google.com/maps/dir/?${params.toString()}`;
+}
+
+export const SITAJIR_CCTV_URL = 'https://sdakotapalembang.higertech.com/Home/TabelMonitoring';
+
+/**
+ * Tingkat kepercayaan laporan sesuai B1:
+ * - Ditinjau pengelola (is_verified)
+ * - Beberapa warga melaporkan (3+ laporan dalam radius 200 m & 60 menit)
+ * - Belum diverifikasi
+ */
+export function getReportTrustLabel(report, allReports = []) {
+  if (!report) return { label: 'Belum diverifikasi', badgeClass: 'bg-slate-600 text-white' };
+  if (report.is_verified) {
+    return { label: 'Ditinjau pengelola', badgeClass: 'bg-emerald-600 text-white' };
+  }
+  const repTime = new Date(report.created_at).getTime();
+  const nearbyCluster = allReports.filter((other) => {
+    if (!other) return false;
+    const dtMin = Math.abs(new Date(other.created_at).getTime() - repTime) / 60000;
+    if (dtMin > 60) return false;
+    return haversineKm(report.latitude, report.longitude, other.latitude, other.longitude) <= 0.2;
+  });
+  if (nearbyCluster.length >= 3) {
+    return { label: 'Beberapa warga melaporkan', badgeClass: 'bg-blue-600 text-white' };
+  }
+  return { label: 'Belum diverifikasi', badgeClass: 'bg-slate-600 text-white' };
 }

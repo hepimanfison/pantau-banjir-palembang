@@ -9,6 +9,7 @@ import {
   HISTORICAL_HOTSPOTS,
   HOTSPOT_THRESHOLD_META,
   SAFETY_NOTICE,
+  SITAJIR_CCTV_URL,
   evaluateHotspotRisk,
   getHotspotPassability,
   getGoogleMapsDirectionsUrl,
@@ -217,6 +218,11 @@ export default function FloodMap({
           </div>
           <div style="font-size:11px;color:#475569;margin-top:5px;"><strong>Penyebab Historis:</strong> ${escapeHtml(hs.cause)}</div>
           <div style="font-size:11px;color:#0369a1;margin-top:4px;"><strong>Saran umum (belum tentu bebas genangan):</strong> ${escapeHtml(hs.altRoute)}</div>
+          ${hs.sitajirCctv ? `
+          <div style="margin-top:6px;padding:5px 7px;border-radius:8px;background:#eff6ff;border:1px solid #bfdbfe;">
+            <a href="${SITAJIR_CCTV_URL}" target="_blank" rel="noopener noreferrer" style="font-size:10px;font-weight:700;color:#1d4ed8;text-decoration:underline;display:inline-block;">Lihat CCTV di SITAJIR (${escapeHtml(hs.sitajirCctv)}) &rarr;</a>
+            <div style="font-size:9px;color:#475569;margin-top:2px;">Dikelola pihak lain (PUPR Palembang). Ketersediaan video tidak dijamin.</div>
+          </div>` : ''}
           <div style="font-size:10px;color:#64748b;margin-top:5px;line-height:1.35;">${escapeHtml(SAFETY_NOTICE)}</div>
           <div style="font-size:10px;color:#64748b;margin-top:6px;padding-top:5px;border-top:1px solid #e2e8f0;">
             <div>${escapeHtml(compareLine)}</div>

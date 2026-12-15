@@ -157,12 +157,13 @@ export default function App() {
 
   const handleVote = async (voteType) => {
     if (!selectedReport) return;
-    if (votes[selectedReport.id]) {
-      showToast('Anda sudah memberikan suara untuk laporan ini.', 'warning');
+    const prevVote = votes[selectedReport.id] || null;
+    if (prevVote === voteType) {
+      showToast('Pilihan Anda sudah tercatat untuk laporan ini.', 'info');
       return;
     }
     try {
-      const { updated, autoReceded } = await DataService.voteReport(selectedReport, voteType);
+      const { updated, autoReceded } = await DataService.voteReport(selectedReport, voteType, prevVote);
       const nextVotes = { ...votes, [selectedReport.id]: voteType };
       setVotes(nextVotes);
       DataService.saveVotes(nextVotes);
@@ -496,7 +497,7 @@ export default function App() {
                       <Car className="w-2.5 h-2.5" />
                       {hs.passability.shortLabel}
                     </span>
-                    <span className="text-slate-400">Ambang: {hs.eval.effectiveThreshold} mm/1 jam</span>
+                    <span className="text-slate-400">{hs.sitajirCctv ? 'CCTV • ' : ''}Ambang: {hs.eval.effectiveThreshold} mm/1 jam</span>
                   </div>
                 </button>
                 ))}
@@ -646,6 +647,7 @@ export default function App() {
 
       <ReportDetailCard
         report={selectedReport}
+        allReports={reports}
         currentRainMm={weather.currentMm}
         userVote={selectedReport ? votes[selectedReport.id] : null}
         onClose={() => setSelectedReportId(null)}

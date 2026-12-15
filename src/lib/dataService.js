@@ -95,18 +95,26 @@ export const DataService = {
     safeSet(STORAGE_KEYS.VOTES, votes);
   },
 
+  isReportActiveWindow(rep) {
+    const nowMs = Date.now();
+    const expMs = rep.expires_at
+      ? new Date(rep.expires_at).getTime()
+      : new Date(rep.created_at).getTime() + 3 * 3600 * 1000;
+    return Number.isFinite(expMs) && expMs > nowMs;
+  },
+
   async fetchReports() {
     if (isSupabaseConfigured) {
-      // MODE PRODUKSI: 100% data real dari Supabase (NOL data dummy)
       const { data, error } = await supabase
         .from('flood_reports')
         .select('*')
         .order('created_at', { ascending: false });
       if (error) throw error;
-      return data || [];
+      return (data || []).filter((r) => this.isReportActiveWindow(r));
     }
     const saved = safeGet(STORAGE_KEYS.REPORTS, null);
-    return Array.isArray(saved) ? saved : getLocalMockReports();
+    const list = Array.isArray(saved) ? saved : getLocalMockReports();
+    return list.filter((r) => this.isReportActiveWindow(r));
   },
 
   async fetchRiskLayers() {
@@ -175,20 +183,33 @@ export const DataService = {
     return localRecord;
   },
 
-  async voteReport(report, voteType) {
-    const nextStill = report.still_flooded_count + (voteType === 'still' ? 1 : 0);
-    const nextReceded = report.receded_count + (voteType === 'receded' ? 1 : 0);
-    const shouldRecede = nextReceded >= 5 && nextReceded > nextStill;
-    const nextStatus = shouldRecede ? 'receded' : report.status;
+  async voteReport(report, voteType, previousVote = null) {
+    if (previousVote === voteType) {
+      return { updated: report, autoReceded: false };
+    }
+    let nextStill = report.still_flooded_count;
+    let nextReceded = report.receded_count;
+    if (previousVote === 'still') nextStill = Math.max(0, nextStill - 1);
+    if (previousVote === 'receded') nextReceded = Math.max(0, nextReceded - 1);
+    if (voteType === 'still') nextStill += 1;
+    if (voteType === 'receded') nextReceded += 1;
+
+    // B1: Dua konfirmasi 'Sudah surut' dari perangkat berbeda mengubah status menjadi surut
+    const shouldRecede = nextReceded >= 2;
+    const nextStatus = shouldRecede ? 'receded' : 'active';
+    const extendedExpiresAt = voteType === 'still'
+      ? new Date(Date.now() + 2 * 3600 * 1000).toISOString()
+      : report.expires_at;
 
     if (isSupabaseConfigured) {
+      const patch = {
+        still_flooded_count: nextStill,
+        receded_count: nextReceded,
+        status: nextStatus
+      };
       const { data, error } = await supabase
         .from('flood_reports')
-        .update({
-          still_flooded_count: nextStill,
-          receded_count: nextReceded,
-          status: nextStatus
-        })
+        .update(patch)
         .eq('id', report.id)
         .select()
         .single();
@@ -196,11 +217,17 @@ export const DataService = {
       return { updated: data, autoReceded: shouldRecede && report.status !== 'receded' };
     }
 
-    const current = await this.fetchReports();
+    const current = safeGet(STORAGE_KEYS.REPORTS, null) || getLocalMockReports();
     let updatedRow = null;
     const nextList = current.map((r) => {
       if (r.id !== report.id) return r;
-      updatedRow = { ...r, still_flooded_count: nextStill, receded_count: nextReceded, status: nextStatus };
+      updatedRow = {
+        ...r,
+        still_flooded_count: nextStill,
+        receded_count: nextReceded,
+        status: nextStatus,
+        expires_at: extendedExpiresAt
+      };
       return updatedRow;
     });
     safeSet(STORAGE_KEYS.REPORTS, nextList);
