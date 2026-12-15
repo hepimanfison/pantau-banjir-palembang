@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Waves, PanelLeft, X, Shield, ChevronLeft, ChevronRight, Layers,
-  ChevronDown, MapPin, ShieldCheck, CloudRain, PlusCircle, Crosshair
+  ChevronDown, MapPin, ShieldCheck, CloudRain, PlusCircle, Crosshair, Navigation
 } from 'lucide-react';
 import FloodMap from './components/FloodMap';
 import WeatherWidget from './components/WeatherWidget';
