@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Waves, PanelLeft, X, Shield, ChevronLeft, ChevronRight, Layers,
-  ChevronDown, MapPin, ShieldCheck, CloudRain, PlusCircle, Crosshair, Navigation, Car
+  ChevronDown, MapPin, ShieldCheck, CloudRain, PlusCircle, Crosshair, Navigation, Car, AlertTriangle
 } from 'lucide-react';
 import FloodMap from './components/FloodMap';
 import WeatherWidget from './components/WeatherWidget';
@@ -13,7 +13,12 @@ import ProximityRiskCard from './components/ProximityRiskCard';
 import LocationSearchBar from './components/LocationSearchBar';
 import { DataService } from './lib/dataService';
 import { isSupabaseConfigured } from './lib/supabase';
-import { fetchLiveWeatherAndAlerts, buildFallbackWeather, getWeatherAlertStatus } from './lib/weather';
+import {
+  fetchLiveWeatherAndAlerts,
+  buildUnavailableWeather,
+  getWeatherAlertStatus,
+  getWeatherAgeMinutes
+} from './lib/weather';
 import {
   getSeverityMeta,
   HISTORICAL_HOTSPOTS,
@@ -25,7 +30,7 @@ export default function App() {
   const [reports, setReports] = useState([]);
   const [riskLayers, setRiskLayers] = useState([]);
   const [votes, setVotes] = useState(() => DataService.getVotes());
-  const [weather, setWeather] = useState(() => buildFallbackWeather());
+  const [weather, setWeather] = useState(() => buildUnavailableWeather());
   const [activeFilter, setActiveFilter] = useState('all');
   const [selectedReportId, setSelectedReportId] = useState(null);
   const [flyTarget, setFlyTarget] = useState(null);
@@ -43,6 +48,9 @@ export default function App() {
     rivers: false
   });
   const [sidebarTab, setSidebarTab] = useState('hotspots'); // 'hotspots' | 'reports'
+
+  // A1: Mode Terkini (default) vs Mode Simulasi (tidak disimpan saat reload)
+  const [isSimMode, setIsSimMode] = useState(false);
   const [simDuration, setSimDuration] = useState(2);
   const [simIntensity, setSimIntensity] = useState(20);
   const [musiHighTide, setMusiHighTide] = useState(false);
@@ -101,16 +109,24 @@ export default function App() {
     return sorted.filter((r) => r.status === 'active' && r.severity === activeFilter);
   }, [reports, activeFilter]);
 
+  const weatherAgeMinutes = useMemo(() => getWeatherAgeMinutes(weather), [weather]);
+  const forecastRain1h = useMemo(() => {
+    if (weather.source !== 'live') return null;
+    return weather.hourlyForecastMm?.[0] ?? weather.currentMm ?? null;
+  }, [weather]);
+
   const hotspotEvaluations = useMemo(() => {
     return HISTORICAL_HOTSPOTS.map((hs) => {
-      const evalRes = evaluateHotspotRisk(hs, simDuration, simIntensity, musiHighTide);
+      const evalRes = isSimMode
+        ? evaluateHotspotRisk(hs, simDuration, simIntensity, musiHighTide, 0, null)
+        : evaluateHotspotRisk(hs, null, null, false, weatherAgeMinutes, forecastRain1h);
       const passability = getHotspotPassability(hs.estDepthCm, evalRes.level);
       return { ...hs, eval: evalRes, passability };
     }).sort((a, b) => {
-      const rank = { flood: 0, watch: 1, safe: 2 };
-      return rank[a.eval.level] - rank[b.eval.level];
+      const rank = { flood: 0, watch: 1, safe: 2, unavailable: 3 };
+      return (rank[a.eval.level] ?? 9) - (rank[b.eval.level] ?? 9);
     });
-  }, [simDuration, simIntensity, musiHighTide]);
+  }, [isSimMode, simDuration, simIntensity, musiHighTide, weatherAgeMinutes, forecastRain1h]);
 
   const hotspotSummary = useMemo(() => ({
     flood: hotspotEvaluations.filter((h) => h.eval.level === 'flood').length,
@@ -125,7 +141,7 @@ export default function App() {
 
   const activeCount = useMemo(() => reports.filter((r) => r.status === 'active').length, [reports]);
   const verifiedCount = useMemo(() => reports.filter((r) => r.is_verified).length, [reports]);
-  const weatherAlert = getWeatherAlertStatus(weather.todayMm);
+  const weatherAlert = getWeatherAlertStatus(weather.todayMm, weather.source);
 
   const handleSelectReport = useCallback((id, shouldFly = true) => {
     setSelectedReportId(id);
@@ -201,7 +217,7 @@ export default function App() {
       setLoginModalOpen(false);
       setShowAdminDashboard(true);
       setLoginPassword('');
-      showToast('Berhasil masuk sebagai Admin / Petugas.', 'success');
+      showToast('Berhasil masuk sebagai pengelola.', 'success');
     } catch (err) {
       setLoginError(err.message);
     }
@@ -222,7 +238,7 @@ export default function App() {
         setSelectedReportId(null);
         setUserLocation({ lat, lng, isSimulated: false });
         setFlyTarget({ lat, lng, zoom: 14, ts: Date.now() });
-        showToast('Lokasi ditemukan! Menampilkan potensi banjir radius 2 km.', 'success');
+        showToast('Lokasi ditemukan! Menampilkan radar radius 2 km.', 'success');
       },
       () => {
         setPickPurpose('proximity');
@@ -243,7 +259,20 @@ export default function App() {
       label: dest.name
     });
     setFlyTarget({ lat: dest.lat, lng: dest.lng, zoom: 14, ts: Date.now() });
-    showToast(`Mengecek potensi banjir radius 2 km di sekitar ${dest.name}.`, 'success');
+    showToast(`Mengecek radar radius 2 km di sekitar ${dest.name}.`, 'success');
+  };
+
+  const handleSyncForecastToSimulator = () => {
+    if (weather.source !== 'live') {
+      showToast('Data prakiraan cuaca tidak tersedia.', 'warning');
+      return;
+    }
+    const rawForecast = weather.hourlyForecastMm?.[0] ?? weather.currentMm ?? 0;
+    // Pastikan nilai 0 tetap 0 (jangan diubah ke 10)
+    const snapped = Math.max(0, Math.min(50, Math.round(rawForecast / 5) * 5));
+    setSimIntensity(snapped);
+    setSimDuration(1);
+    showToast(`Disinkronkan dengan prakiraan cuaca 1 jam (${rawForecast} mm).`, 'info');
   };
 
   return (
@@ -257,16 +286,19 @@ export default function App() {
         flyTarget={flyTarget}
         isPickMode={isPickMode}
         userLocation={userLocation}
+        isSimMode={isSimMode}
         simDuration={simDuration}
         simIntensity={simIntensity}
         musiHighTide={musiHighTide}
+        forecastRainMm={forecastRain1h}
+        weatherAgeMinutes={weatherAgeMinutes}
         onSelectReport={handleSelectReport}
         onMapPick={(lat, lng) => {
           setIsPickMode(false);
           if (pickPurpose === 'proximity') {
             setUserLocation({ lat, lng, isSimulated: true });
             setFlyTarget({ lat, lng, zoom: 14, ts: Date.now() });
-            showToast('Menampilkan radar banjir 2 km sekitar titik pilihan.', 'success');
+            showToast('Menampilkan radar radius 2 km sekitar titik pilihan.', 'success');
           } else {
             setPickedCoords({ lat, lng });
             setReportModalOpen(true);
@@ -275,9 +307,28 @@ export default function App() {
         }}
       />
 
+      {/* A1: Persistent Simulation Mode Banner */}
+      {isSimMode && (
+        <div className="fixed top-[78px] sm:top-[76px] left-1/2 -translate-x-1/2 z-40 w-[calc(100vw-24px)] max-w-xl bg-amber-400 text-slate-950 border-2 border-amber-600 px-3.5 py-2 rounded-xl shadow-xl flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-slate-900" />
+            <p className="text-[11px] sm:text-xs font-bold leading-snug">
+              MODE SIMULASI. Ini contoh skenario, bukan kondisi banjir saat ini.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsSimMode(false)}
+            className="shrink-0 px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[10px] sm:text-[11px] font-bold hover:bg-slate-800 transition"
+          >
+            Kembali ke kondisi terkini
+          </button>
+        </div>
+      )}
+
       {/* Map Pick Mode Banner */}
       {isPickMode && (
-        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 bg-blue-600 text-white px-4 py-2.5 rounded-full shadow-xl flex items-center gap-3">
+        <div className="fixed top-28 left-1/2 -translate-x-1/2 z-50 bg-blue-600 text-white px-4 py-2.5 rounded-full shadow-xl flex items-center gap-3">
           <Crosshair className="w-4 h-4 animate-pulse" />
           <span className="text-xs sm:text-sm font-medium">
             {pickPurpose === 'proximity' ? 'Klik titik di peta untuk cek radius 2 km' : 'Klik lokasi banjir di peta'}
@@ -299,7 +350,12 @@ export default function App() {
       <header className="fixed top-3 left-3 right-3 z-30 pointer-events-none">
         <div className="pointer-events-auto bg-white/95 backdrop-blur-md border border-slate-200/80 shadow-lg rounded-2xl px-3 py-2 sm:px-3.5 sm:py-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <button type="button" onClick={() => setSidebarOpenMobile((o) => !o)} className="lg:hidden p-2 rounded-xl bg-slate-100 text-slate-700">
+            <button
+              type="button"
+              onClick={() => setSidebarOpenMobile((o) => !o)}
+              aria-label="Buka atau tutup daftar lokasi"
+              className="lg:hidden p-2 rounded-xl bg-slate-100 text-slate-700"
+            >
               <PanelLeft className="w-4 h-4" />
             </button>
             <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br from-blue-600 to-cyan-500 flex items-center justify-center text-white shadow-sm shrink-0">
@@ -308,13 +364,19 @@ export default function App() {
             <div>
               <h1 className="text-xs sm:text-base font-bold text-slate-900 leading-tight">Pantau Banjir &amp; Risiko Wilayah</h1>
               <p className="text-[10px] sm:text-[11px] text-slate-500">
-                Kota Palembang • {isSupabaseConfigured ? 'Live Supabase' : 'Mode Lokal'}
+                Kota Palembang • {isSimMode ? 'Mode Simulasi' : 'Kondisi Terkini'}
               </p>
             </div>
           </div>
 
-          {/* Search Destination Bar */}
-          <LocationSearchBar onSelectDestination={handleSelectDestination} onPickOnMap={() => { setPickPurpose('proximity'); setIsPickMode(true); }} onToast={showToast} />
+          <LocationSearchBar
+            onSelectDestination={handleSelectDestination}
+            onPickOnMap={() => {
+              setPickPurpose('proximity');
+              setIsPickMode(true);
+            }}
+            onToast={showToast}
+          />
 
           <div className="hidden xl:flex items-center gap-1 overflow-x-auto py-0.5">
             {[
@@ -346,7 +408,7 @@ export default function App() {
             </div>
             <div className="flex items-center gap-1.5 bg-emerald-50 border border-emerald-100 px-2.5 py-1.5 rounded-xl">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-              <span className="text-[11px] text-slate-500">Verif</span>
+              <span className="text-[11px] text-slate-500">Ditinjau</span>
               <span className="text-xs font-bold text-emerald-700">{verifiedCount}</span>
             </div>
             <div className={`flex items-center gap-1.5 border px-2.5 py-1.5 rounded-xl ${weatherAlert.headerBox}`}>
@@ -374,7 +436,7 @@ export default function App() {
                     sidebarTab === 'hotspots' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Rawan Historis ({HISTORICAL_HOTSPOTS.length})
+                  {HISTORICAL_HOTSPOTS.length} Titik Rawan
                 </button>
                 <button
                   type="button"
@@ -386,7 +448,7 @@ export default function App() {
                   Laporan Warga ({reports.length})
                 </button>
               </div>
-              <button type="button" onClick={() => setSidebarOpenMobile(false)} className="lg:hidden p-1.5 rounded-lg text-slate-500">
+              <button type="button" onClick={() => setSidebarOpenMobile(false)} aria-label="Tutup panel kiri" className="lg:hidden p-1.5 rounded-lg text-slate-500">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -422,8 +484,8 @@ export default function App() {
               ))
             ) : filteredReports.length === 0 ? (
               <div className="text-center py-10 px-4">
-                <p className="text-xs font-semibold text-slate-600">
-                  {isSupabaseConfigured ? 'Belum ada laporan banjir aktif saat ini.' : 'Tidak ada laporan pada filter ini.'}
+                <p className="text-xs font-semibold text-slate-700">
+                  Belum ada laporan. Ini tidak berarti tidak ada banjir.
                 </p>
                 <p className="text-[11px] text-slate-400 mt-1">Klik "Lapor Banjir" untuk melaporkan genangan di sekitar Anda.</p>
               </div>
@@ -461,7 +523,7 @@ export default function App() {
               className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
             >
               <Shield className="w-4 h-4" />
-              <span>{adminLoggedIn ? 'Buka Dashboard Admin' : 'Login Admin / Petugas'}</span>
+              <span>{adminLoggedIn ? 'Buka Panel Pengelola' : 'Masuk Pengelola'}</span>
             </button>
           </div>
         </div>
@@ -469,13 +531,14 @@ export default function App() {
         <button
           type="button"
           onClick={() => setSidebarCollapsedDesktop((c) => !c)}
+          aria-label={sidebarCollapsedDesktop ? 'Tampilkan panel kiri' : 'Sembunyikan panel kiri'}
           className="hidden lg:flex items-center justify-center absolute -right-7 top-6 w-7 h-12 bg-white/95 border border-l-0 border-slate-200 rounded-r-xl shadow-md text-slate-600"
         >
           {sidebarCollapsedDesktop ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
         </button>
       </aside>
 
-      {/* Layer Control (Bottom Left - Hidden on smallest mobile when detail card open) */}
+      {/* Layer Control (Bottom Left) */}
       <section className="fixed bottom-3 left-3 z-20 hidden sm:block w-[290px] bg-white/95 backdrop-blur-md border border-slate-200/80 shadow-lg rounded-2xl overflow-hidden">
         <button type="button" onClick={() => setLayersCollapsed((c) => !c)} className="w-full px-3.5 py-2.5 flex items-center justify-between bg-slate-50/80 text-xs font-bold text-slate-800">
           <span className="flex items-center gap-2"><Layers className="w-4 h-4 text-blue-600" />Kontrol Layer Peta</span>
@@ -485,10 +548,10 @@ export default function App() {
           <div className="px-3.5 py-2.5 space-y-2 border-t border-slate-100 text-xs">
             {[
               { key: 'reports', label: 'Titik Laporan Banjir Warga', dot: 'bg-red-500 rounded-full' },
-              { key: 'hotspots', label: '11 Titik Rawan Historis Pemkot', dot: 'bg-amber-400 rounded-full' },
-              { key: 'risk', label: 'Zona Rawan Banjir Historis', dot: 'bg-orange-400 rounded-sm' },
+              { key: 'hotspots', label: '11 Titik Rawan Banjir', dot: 'bg-amber-400 rounded-full' },
+              { key: 'risk', label: 'Zona Rawan (Ilustratif)', dot: 'bg-orange-400 rounded-sm' },
               { key: 'facilities', label: 'Faskes & Posko Evakuasi', dot: 'bg-emerald-600 rounded-sm' },
-              { key: 'rivers', label: 'Jaringan Sungai & Kanal Utama', dot: 'bg-sky-500 h-1 rounded-full' }
+              { key: 'rivers', label: 'Jaringan Sungai & Kanal', dot: 'bg-sky-500 h-1 rounded-full' }
             ].map((item) => (
               <label key={item.key} className="flex items-center justify-between cursor-pointer gap-2">
                 <span className="flex items-center gap-2 text-slate-700 font-medium">
@@ -530,39 +593,34 @@ export default function App() {
 
       {!selectedReport && !userLocation && (
         <RainSimulatorPanel
+          isSimMode={isSimMode}
           durationHours={simDuration}
           intensityMm={simIntensity}
           musiHighTide={musiHighTide}
           summary={hotspotSummary}
+          onEnterSimMode={() => setIsSimMode(true)}
+          onExitSimMode={() => setIsSimMode(false)}
           onChangeDuration={setSimDuration}
           onChangeIntensity={setSimIntensity}
           onToggleTide={setMusiHighTide}
-          onSyncLiveWeather={() => {
-            const liveRate = Math.max(5, Math.min(50, Math.round((weather.currentMm || 10) / 5) * 5 || 10));
-            setSimIntensity(liveRate);
-            setSimDuration(1);
-            showToast(`Disinkronkan dengan curah hujan saat ini (${weather.currentMm} mm).`, 'info');
-          }}
+          onSyncLiveWeather={handleSyncForecastToSimulator}
         />
       )}
 
-      {/* Keep Simulator visible on desktop even when Proximity/Report card is open */}
       {(selectedReport || userLocation) && (
         <div className="hidden sm:block">
           <RainSimulatorPanel
+            isSimMode={isSimMode}
             durationHours={simDuration}
             intensityMm={simIntensity}
             musiHighTide={musiHighTide}
             summary={hotspotSummary}
+            onEnterSimMode={() => setIsSimMode(true)}
+            onExitSimMode={() => setIsSimMode(false)}
             onChangeDuration={setSimDuration}
             onChangeIntensity={setSimIntensity}
             onToggleTide={setMusiHighTide}
-            onSyncLiveWeather={() => {
-              const liveRate = Math.max(5, Math.min(50, Math.round((weather.currentMm || 10) / 5) * 5 || 10));
-              setSimIntensity(liveRate);
-              setSimDuration(1);
-              showToast(`Disinkronkan dengan curah hujan saat ini (${weather.currentMm} mm).`, 'info');
-            }}
+            onSyncLiveWeather={handleSyncForecastToSimulator}
           />
         </div>
       )}
@@ -580,9 +638,12 @@ export default function App() {
           userLocation={userLocation}
           reports={reports}
           riskLayers={riskLayers}
+          isSimMode={isSimMode}
           simDuration={simDuration}
           simIntensity={simIntensity}
           musiHighTide={musiHighTide}
+          forecastRainMm={forecastRain1h}
+          weatherAgeMinutes={weatherAgeMinutes}
           onPickTestLocation={() => {
             setPickPurpose('proximity');
             setIsPickMode(true);
@@ -629,12 +690,12 @@ export default function App() {
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm border border-slate-200 overflow-hidden">
             <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
-              <h2 className="text-sm font-bold">Login Admin / Petugas</h2>
-              <button type="button" onClick={() => setLoginModalOpen(false)}><X className="w-4 h-4" /></button>
+              <h2 className="text-sm font-bold">Masuk Pengelola</h2>
+              <button type="button" onClick={() => setLoginModalOpen(false)} aria-label="Tutup modal login"><X className="w-4 h-4" /></button>
             </div>
             <form onSubmit={handleAdminLogin} className="p-5 space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Email Admin</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Email Pengelola</label>
                 <input type="email" required value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs" />
               </div>
               <div>
@@ -664,12 +725,12 @@ export default function App() {
             await DataService.signOutAdmin();
             setAdminLoggedIn(false);
             setShowAdminDashboard(false);
-            showToast('Keluar dari sesi Admin.', 'info');
+            showToast('Keluar dari sesi pengelola.', 'info');
           }}
           onToggleVerify={async (rep) => {
             const updated = await DataService.updateReport(rep.id, { is_verified: !rep.is_verified });
             setReports((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-            showToast(updated.is_verified ? 'Laporan diverifikasi.' : 'Verifikasi dibatalkan.', 'success');
+            showToast(updated.is_verified ? 'Laporan ditandai ditinjau.' : 'Status tinjauan dibatalkan.', 'success');
           }}
           onChangeStatus={async (id, val) => {
             const patch = val === 'receded' ? { status: 'receded' } : { status: 'active', severity: val };

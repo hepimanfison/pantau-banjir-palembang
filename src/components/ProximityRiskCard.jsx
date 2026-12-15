@@ -16,6 +16,7 @@ import {
   HISTORICAL_HOTSPOTS,
   HEALTH_AND_EVAC_FACILITIES,
   EMERGENCY_CONTACTS,
+  SAFETY_NOTICE,
   evaluateHotspotRisk,
   haversineKm,
   formatDistanceId,
@@ -30,9 +31,12 @@ export default function ProximityRiskCard({
   userLocation,
   reports,
   riskLayers,
+  isSimMode,
   simDuration,
   simIntensity,
   musiHighTide,
+  forecastRainMm,
+  weatherAgeMinutes,
   onPickTestLocation,
   onFlyTo,
   onClose,
@@ -46,7 +50,9 @@ export default function ProximityRiskCard({
   // Hitung 3 titik historis terdekat
   const nearestHotspots = HISTORICAL_HOTSPOTS.map((hs) => {
     const distKm = haversineKm(lat, lng, hs.lat, hs.lng);
-    const currentEval = evaluateHotspotRisk(hs, simDuration, simIntensity, musiHighTide);
+    const currentEval = isSimMode
+      ? evaluateHotspotRisk(hs, simDuration, simIntensity, musiHighTide, 0, null)
+      : evaluateHotspotRisk(hs, null, null, false, weatherAgeMinutes, forecastRainMm);
     const passability = getHotspotPassability(hs.estDepthCm, currentEval.level);
     return { ...hs, distKm, currentEval, passability };
   })
@@ -69,22 +75,25 @@ export default function ProximityRiskCard({
   const closest = nearestHotspots[0];
 
   const buildShareMessage = () => {
+    const shareUrl = isSimMode
+      ? 'https://pantau-banjir-palembang.pages.dev/?mode=simulasi'
+      : 'https://pantau-banjir-palembang.pages.dev';
     const lines = [
-      `*Pantau Banjir Palembang — Cek Risiko ${label ? label : 'Sekitar Lokasi'}*`,
+      `*Pantau Banjir Palembang${isSimMode ? ' [MODE SIMULASI]' : ''} — Cek Risiko ${label ? label : 'Sekitar Lokasi'}*`,
       `Koordinat: ${lat.toFixed(4)}, ${lng.toFixed(4)}`,
       inRiskZone
-        ? 'Status Zona: Berada di dalam Zona Rawan Banjir Historis.'
+        ? 'Status Zona: Berada di dalam zona rawan historis (ilustratif).'
         : 'Status Zona: Di luar poligon zona rawan utama.',
       closest
-        ? `Titik rawan terdekat: ${formatDistanceId(closest.distKm)} (${closest.name}) — potensi genangan ${closest.estDepthCm} jika hujan lebat 1 jam (${closest.passability.shortLabel}).`
+        ? `Titik rawan terdekat: ${formatDistanceId(closest.distKm)} (${closest.name}) — status ${closest.currentEval.label} (${closest.passability.shortLabel}).`
         : '',
       nearbyReports.length > 0
         ? `Laporan warga aktif terdekat: ${formatDistanceId(nearbyReports[0].distKm)} (${nearbyReports[0].location_name}, tinggi air ${nearbyReports[0].water_depth_cm} cm).`
-        : 'Laporan warga aktif dalam radius 3 km: Nihil.',
+        : 'Laporan warga aktif dalam radius 3 km: Belum ada laporan (bukan jaminan bebas banjir).',
       nearestFacility
         ? `Faskes/Posko terdekat: ${nearestFacility.name} (${formatDistanceId(nearestFacility.distKm)}).`
         : '',
-      'Cek peta live: https://pantau-banjir-palembang.pages.dev'
+      `Cek peta: ${shareUrl}`
     ].filter(Boolean);
     return lines.join('\n');
   };
@@ -102,63 +111,61 @@ export default function ProximityRiskCard({
 
   return (
     <section className="fixed bottom-16 left-2 right-2 sm:left-auto sm:bottom-20 sm:right-3 z-30 sm:w-[372px] max-h-[68vh] sm:max-h-[calc(100vh-140px)] bg-white/98 backdrop-blur-md border border-blue-200 shadow-2xl rounded-2xl overflow-hidden flex flex-col">
-      <div className="px-4 py-3 bg-gradient-to-r from-blue-600 to-cyan-600 text-white flex items-center justify-between shrink-0">
+      <div className={`px-4 py-3 text-white flex items-center justify-between shrink-0 ${isSimMode ? 'bg-gradient-to-r from-amber-600 to-orange-600' : 'bg-gradient-to-r from-blue-600 to-cyan-600'}`}>
         <div className="flex items-center gap-2 min-w-0">
           <Navigation className="w-4 h-4 shrink-0" />
           <div className="min-w-0">
             <h3 className="text-xs font-bold truncate">
-              {label ? `Radar Tujuan: ${label}` : `Radar Risiko Sekitar Anda ${isSimulated ? '(Simulasi)' : '(GPS)'}`}
+              {isSimMode ? '[Simulasi] ' : ''}
+              {label ? `Radar Tujuan: ${label}` : `Radar Sekitar Anda ${isSimulated ? '(Titik Peta)' : '(GPS)'}`}
             </h3>
-            <p className="text-[10px] text-blue-100 font-mono">
+            <p className="text-[10px] text-white/90 font-mono">
               {lat.toFixed(4)}, {lng.toFixed(4)} • Radius 2 km
             </p>
           </div>
         </div>
-        <button type="button" onClick={onClose} className="p-1 rounded-lg hover:bg-white/20 shrink-0">
+        <button type="button" onClick={onClose} aria-label="Tutup kartu radar" className="p-1 rounded-lg hover:bg-white/20 shrink-0">
           <X className="w-4 h-4" />
         </button>
       </div>
 
       <div className="p-3.5 overflow-y-auto custom-scrollbar space-y-3 text-xs">
-        {/* Status Zona */}
         <div
           className={`px-3 py-2 rounded-xl border font-semibold flex items-center gap-2 ${
             inRiskZone
               ? 'bg-amber-50 border-amber-200 text-amber-800'
-              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-slate-50 border-slate-200 text-slate-700'
           }`}
         >
           {inRiskZone ? (
             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
           ) : (
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-slate-500 shrink-0" />
           )}
           <span>
             {inRiskZone
-              ? 'Titik ini berada di dalam Zona Rawan Banjir Historis.'
-              : 'Titik ini di luar poligon zona rawan historis utama.'}
+              ? 'Titik ini berada di dalam poligon zona rawan historis.'
+              : 'Titik ini di luar poligon zona rawan utama (tetap waspada).'}
           </span>
         </div>
 
-        {/* Highlight Titik Terdekat */}
         {closest && (
           <div className="bg-slate-900 text-white rounded-xl p-3 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <p className="text-[10px] uppercase tracking-wider text-cyan-300 font-bold">
-                Potensi Genangan Terdekat
+                {isSimMode ? 'Skenario Simulasi Terdekat' : 'Titik Rawan Terdekat'}
               </p>
               <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full border ${closest.passability.badgeClass}`}>
                 {closest.passability.shortLabel}
               </span>
             </div>
             <p className="text-xs leading-relaxed">
-              <strong>{formatDistanceId(closest.distKm)}</strong> dari titik ini ({closest.name}) berpotensi tergenang{' '}
-              <strong className="text-amber-300">{closest.estDepthCm}</strong> jika terjadi hujan lebat 1 jam.
+              <strong>{formatDistanceId(closest.distKm)}</strong> dari titik ini ({closest.name}) — status{' '}
+              <strong className="text-amber-300">{closest.currentEval.label}</strong> (estimasi historis jika tergenang: {closest.estDepthCm}).
             </p>
           </div>
         )}
 
-        {/* Laporan Warga Aktif Terdekat */}
         {nearbyReports.length > 0 && (
           <div className="bg-red-50 border border-red-200 rounded-xl p-2.5">
             <p className="text-[11px] font-bold text-red-800">
@@ -170,7 +177,6 @@ export default function ProximityRiskCard({
           </div>
         )}
 
-        {/* Daftar 3 Titik Historis Terdekat */}
         <div className="space-y-1.5">
           <p className="text-[11px] font-bold text-slate-600">3 Titik Rawan Historis Terdekat:</p>
           {nearestHotspots.map((hs) => (
@@ -191,7 +197,9 @@ export default function ProximityRiskCard({
                 </span>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-500">
-                <span>Potensi: <strong className="text-slate-700">{hs.estDepthCm}</strong></span>
+                <span className={`px-1.5 py-0.5 rounded font-bold ${hs.currentEval.bgClass}`}>
+                  {hs.currentEval.label}
+                </span>
                 <div className="flex items-center gap-1">
                   <span className={`px-1.5 py-0.5 rounded border font-semibold flex items-center gap-0.5 ${hs.passability.badgeClass}`}>
                     <Car className="w-2.5 h-2.5" />
@@ -213,7 +221,10 @@ export default function ProximityRiskCard({
           ))}
         </div>
 
-        {/* Faskes / Posko Terdekat + Kontak Darurat */}
+        <p className="text-[10px] text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-2 leading-relaxed">
+          {SAFETY_NOTICE}
+        </p>
+
         {nearestFacility && (
           <div className="bg-emerald-50/80 border border-emerald-200 rounded-xl p-2.5 space-y-2">
             <div className="flex items-start justify-between gap-2">
@@ -256,7 +267,6 @@ export default function ProximityRiskCard({
           </div>
         )}
 
-        {/* Actions: Ubah Titik, Salin, Share WA */}
         <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-slate-100">
           <button
             type="button"

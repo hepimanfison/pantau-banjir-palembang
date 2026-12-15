@@ -7,9 +7,9 @@ import {
   HEALTH_AND_EVAC_FACILITIES,
   RIVERS_GEOJSON,
   HISTORICAL_HOTSPOTS,
+  SAFETY_NOTICE,
   evaluateHotspotRisk,
   getHotspotPassability,
-  getGoogleMapsUrl,
   getGoogleMapsDirectionsUrl,
   getSeverityMeta
 } from '../lib/geo';
@@ -27,9 +27,12 @@ export default function FloodMap({
   flyTarget,
   isPickMode,
   userLocation,
+  isSimMode,
   simDuration,
   simIntensity,
   musiHighTide,
+  forecastRainMm,
+  weatherAgeMinutes,
   onSelectReport,
   onMapPick
 }) {
@@ -165,45 +168,60 @@ export default function FloodMap({
     });
   }, [riskLayers]);
 
-  // Render 11 Historical Flood Hotspots dynamically colored by Rainfall Simulator
+  // Render 11 Historical Flood Hotspots: terpisah antara mode Terkini vs mode Simulasi (A1/A2/A3)
   useEffect(() => {
     const grp = groupsRef.current.hotspots;
     if (!grp) return;
     grp.clearLayers();
 
     HISTORICAL_HOTSPOTS.forEach((hs) => {
-      const evalRes = evaluateHotspotRisk(hs, simDuration, simIntensity, musiHighTide);
+      const evalRes = isSimMode
+        ? evaluateHotspotRisk(hs, simDuration, simIntensity, musiHighTide, 0, null)
+        : evaluateHotspotRisk(hs, null, null, false, weatherAgeMinutes, forecastRainMm);
+
       const passability = getHotspotPassability(hs.estDepthCm, evalRes.level);
-      const gmaps = getGoogleMapsUrl(hs.lat, hs.lng);
+      const gmaps = getGoogleMapsDirectionsUrl(null, null, hs.lat, hs.lng, hs.name);
       const isAlert = evalRes.level === 'flood';
+
       const marker = L.circleMarker([hs.lat, hs.lng], {
         radius: isAlert ? 11 : 8,
-        color: '#ffffff',
+        color: isSimMode ? '#0f172a' : '#ffffff',
         weight: 2.5,
+        dashArray: isSimMode ? '4 3' : null,
         fillColor: evalRes.color,
         fillOpacity: isAlert ? 0.95 : 0.85
       });
+
+      const simTag = isSimMode
+        ? '<span style="font-size:9px;font-weight:800;padding:2px 6px;border-radius:999px;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;">SIMULASI</span>'
+        : '<span style="font-size:9px;font-weight:700;padding:2px 6px;border-radius:999px;background:#f1f5f9;color:#475569;">Prakiraan Terkini</span>';
+
+      const compareLine = evalRes.totalRainMm !== null
+        ? `${isSimMode ? 'Simulasi' : 'Prakiraan 1 jam'} ${evalRes.totalRainMm} mm vs ambang ${evalRes.effectiveThreshold} mm${isSimMode && hs.tidalSensitive && musiHighTide ? ' (pasang Musi)' : ''}`
+        : `Data cuaca tidak tersedia (ambang model: ${evalRes.effectiveThreshold} mm)`;
+
       marker.bindPopup(`
-        <div style="font-family:Inter,sans-serif;min-width:225px;max-width:265px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px;">
-            <span style="font-size:10px;font-weight:700;text-transform:uppercase;color:${evalRes.color};">${evalRes.label}</span>
-            <span style="font-size:10px;color:#64748b;">${escapeHtml(hs.subDas)}</span>
+        <div style="font-family:Inter,sans-serif;min-width:230px;max-width:275px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:5px;">
+            <span style="font-size:10px;font-weight:700;text-transform:uppercase;color:${evalRes.color};">${escapeHtml(evalRes.label)}</span>
+            ${simTag}
           </div>
           <div style="font-size:12px;font-weight:700;color:#0f172a;">${escapeHtml(hs.name)}</div>
           <div style="margin-top:5px;padding:4px 7px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;font-size:10px;font-weight:700;color:${passability.dotColor};">
-            Akses: ${escapeHtml(passability.label)} (Est. ${escapeHtml(hs.estDepthCm)})
+            ${escapeHtml(passability.label)}
           </div>
-          <div style="font-size:11px;color:#475569;margin-top:5px;"><strong>Penyebab:</strong> ${escapeHtml(hs.cause)}</div>
-          <div style="font-size:11px;color:#0369a1;margin-top:4px;"><strong>Rute Alternatif:</strong> ${escapeHtml(hs.altRoute)}</div>
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-top:7px;padding-top:5px;border-top:1px solid #e2e8f0;">
-            <span style="font-size:10px;color:#64748b;">${evalRes.totalRainMm} mm vs ambang ${evalRes.effectiveThreshold} mm</span>
-            <a href="${gmaps}" target="_blank" rel="noopener noreferrer" style="font-size:10px;font-weight:700;color:#2563eb;text-decoration:underline;">Google Maps &rarr;</a>
+          <div style="font-size:11px;color:#475569;margin-top:5px;"><strong>Penyebab Historis:</strong> ${escapeHtml(hs.cause)}</div>
+          <div style="font-size:11px;color:#0369a1;margin-top:4px;"><strong>Saran umum (belum tentu bebas genangan):</strong> ${escapeHtml(hs.altRoute)}</div>
+          <div style="font-size:10px;color:#64748b;margin-top:5px;line-height:1.35;">${escapeHtml(SAFETY_NOTICE)}</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-top:7px;padding-top:5px;border-top:1px solid #e2e8f0;gap:6px;">
+            <span style="font-size:10px;color:#64748b;">${escapeHtml(compareLine)}</span>
+            <a href="${gmaps}" target="_blank" rel="noopener noreferrer" style="font-size:10px;font-weight:700;color:#2563eb;text-decoration:underline;white-space:nowrap;">Google Maps &rarr;</a>
           </div>
         </div>
       `);
       marker.addTo(grp);
     });
-  }, [simDuration, simIntensity, musiHighTide]);
+  }, [isSimMode, simDuration, simIntensity, musiHighTide, forecastRainMm, weatherAgeMinutes]);
 
   useEffect(() => {
     const grp = groupsRef.current.reports;

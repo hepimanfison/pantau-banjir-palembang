@@ -151,26 +151,69 @@ export const HISTORICAL_HOTSPOTS = [
  * Evaluasi status risiko indikatif suatu titik historis berdasarkan
  * akumulasi hujan (intensitas * durasi jam) dan faktor pasang Sungai Musi.
  */
-export function evaluateHotspotRisk(hotspot, durationHours, intensityMmPerHour, musiHighTide) {
-  const totalRainMm = durationHours * intensityMmPerHour;
+export const WASPADA_RATIO = 0.7;
+export const MAX_WEATHER_AGE_MINUTES = 180;
+
+const isValidNum = (value) => value !== null && value !== undefined && Number.isFinite(value) && value >= 0;
+
+export function getForecastLevel({ rainMm, thresholdMm, ageMinutes }) {
+  if (!isValidNum(rainMm) || !isValidNum(thresholdMm) || !isValidNum(ageMinutes)) {
+    return 'tidak_tersedia';
+  }
+  if (thresholdMm === 0 || ageMinutes > MAX_WEATHER_AGE_MINUTES) {
+    return 'tidak_tersedia';
+  }
+  if (rainMm >= thresholdMm) return 'potensi_tinggi';
+  if (rainMm >= thresholdMm * WASPADA_RATIO) return 'waspada';
+  return 'belum_ada_indikasi';
+}
+
+/**
+ * Evaluasi status indikatif suatu titik historis berdasarkan akumulasi hujan dan umur data.
+ * Memisahkan mode 'terkini' (pakai prakiraan) vs 'simulasi' (pakai skenario pengguna).
+ */
+export function evaluateHotspotRisk(hotspot, durationHours, intensityMmPerHour, musiHighTide, ageMinutes = 0, explicitRainMm = null) {
+  const totalRainMm = explicitRainMm !== null
+    ? explicitRainMm
+    : (isValidNum(durationHours) && isValidNum(intensityMmPerHour) ? Number((durationHours * intensityMmPerHour).toFixed(1)) : null);
+
   const effectiveThreshold = hotspot.tidalSensitive && musiHighTide
     ? Math.round(hotspot.thresholdMm * 0.72)
     : hotspot.thresholdMm;
 
-  if (totalRainMm >= effectiveThreshold) {
+  const forecastLevel = getForecastLevel({
+    rainMm: totalRainMm,
+    thresholdMm: effectiveThreshold,
+    ageMinutes
+  });
+
+  if (forecastLevel === 'tidak_tersedia') {
+    return {
+      level: 'unavailable',
+      forecastLevel,
+      label: 'Data tidak tersedia',
+      color: '#64748b',
+      bgClass: 'bg-slate-200 text-slate-700',
+      effectiveThreshold,
+      totalRainMm: null
+    };
+  }
+  if (forecastLevel === 'potensi_tinggi') {
     return {
       level: 'flood',
-      label: 'Rawan Banjir',
+      forecastLevel,
+      label: 'Potensi genangan tinggi',
       color: '#ef4444',
       bgClass: 'bg-red-500 text-white',
       effectiveThreshold,
       totalRainMm
     };
   }
-  if (totalRainMm >= effectiveThreshold * 0.65) {
+  if (forecastLevel === 'waspada') {
     return {
       level: 'watch',
-      label: 'Waspada Genangan',
+      forecastLevel,
+      label: 'Waspada genangan',
       color: '#f59e0b',
       bgClass: 'bg-amber-400 text-slate-900',
       effectiveThreshold,
@@ -179,7 +222,8 @@ export function evaluateHotspotRisk(hotspot, durationHours, intensityMmPerHour, 
   }
   return {
     level: 'safe',
-    label: 'Relatif Aman',
+    forecastLevel,
+    label: 'Belum ada indikasi',
     color: '#10b981',
     bgClass: 'bg-emerald-500 text-white',
     effectiveThreshold,
@@ -417,49 +461,65 @@ export const EMERGENCY_CONTACTS = [
   { label: 'Damkar 113', sub: 'Penyelamatan', phone: '113', colorClass: 'bg-slate-800 hover:bg-slate-900 text-white' }
 ];
 
+export const SAFETY_NOTICE =
+  'Jangan menerobos genangan yang dalam, berarus, atau tidak terlihat dasarnya. Ikuti arahan petugas di lokasi.';
+
 export function getVehiclePassability(depthCm, status = 'active') {
   if (status === 'receded' || Number(depthCm) <= 10) {
     return {
-      label: 'Aman Semua Kendaraan',
-      shortLabel: 'Aman Melintas',
+      label: 'Tetap cek kondisi jalan (data tidak mengamati jalan langsung)',
+      shortLabel: 'Tetap cek kondisi jalan',
       badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
       dotColor: '#10b981'
     };
   }
   if (Number(depthCm) <= 25) {
     return {
-      label: 'Motor Hati-hati (Genangan Rendah)',
-      shortLabel: 'Motor Hati-hati',
+      label: 'Waspada, cek kondisi terbaru',
+      shortLabel: 'Waspada, cek kondisi terbaru',
       badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
       dotColor: '#f59e0b'
     };
   }
-  if (Number(depthCm) <= 45) {
-    return {
-      label: 'Motor Berisiko Mogok (Mobil Masih Bisa)',
-      shortLabel: 'Motor Berisiko',
-      badgeClass: 'bg-orange-50 text-orange-800 border-orange-200',
-      dotColor: '#f97316'
-    };
-  }
   return {
-    label: 'Putar Balik (Hanya Mobil Tinggi / SUV)',
-    shortLabel: 'Putar Balik',
+    label: 'Ada laporan genangan, hindari',
+    shortLabel: 'Ada laporan genangan, hindari',
     badgeClass: 'bg-red-50 text-red-700 border-red-200',
     dotColor: '#ef4444'
   };
 }
 
 export function getHotspotPassability(estDepthCm, level) {
+  if (level === 'unavailable') {
+    return {
+      label: 'Data tidak tersedia — tetap cek kondisi jalan',
+      shortLabel: 'Data tidak tersedia',
+      badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+      dotColor: '#64748b'
+    };
+  }
   if (level === 'safe') {
-    return getVehiclePassability(5, 'active');
+    return {
+      label: 'Tetap cek kondisi jalan (bukan jaminan bebas genangan)',
+      shortLabel: 'Tetap cek kondisi jalan',
+      badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      dotColor: '#10b981'
+    };
   }
   if (level === 'watch') {
-    return getVehiclePassability(20, 'active');
+    return {
+      label: 'Waspada, cek kondisi terbaru',
+      shortLabel: 'Waspada, cek kondisi terbaru',
+      badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+      dotColor: '#f59e0b'
+    };
   }
-  const nums = String(estDepthCm || '').match(/\d+/g);
-  const maxCm = nums ? Math.max(...nums.map(Number)) : 50;
-  return getVehiclePassability(maxCm, 'active');
+  return {
+    label: 'Pertimbangkan rute lain',
+    shortLabel: 'Pertimbangkan rute lain',
+    badgeClass: 'bg-red-50 text-red-700 border-red-200',
+    dotColor: '#ef4444'
+  };
 }
 
 export function getGoogleMapsUrl(lat, lng) {

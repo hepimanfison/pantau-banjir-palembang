@@ -10,6 +10,7 @@ import {
   MessageCircle
 } from 'lucide-react';
 import {
+  SAFETY_NOTICE,
   getSeverityMeta,
   getVehiclePassability,
   getGoogleMapsUrl,
@@ -26,7 +27,7 @@ export default function ReportDetailCard({ report, currentRainMm, userVote, onCl
     `*Laporan Banjir Palembang — ${report.location_name}*`,
     `Status: ${report.status === 'receded' ? 'Sudah Surut' : `Keparahan ${meta.label}`}`,
     `Estimasi Tinggi Air: ${report.water_depth_cm} cm`,
-    `Akses Kendaraan: ${passability.label}`,
+    `Saran Akses: ${passability.label}`,
     report.description ? `Catatan: ${report.description}` : '',
     `Lokasi Maps: ${mapsUrl}`,
     'Pantau live: https://pantau-banjir-palembang.pages.dev'
@@ -46,6 +47,7 @@ export default function ReportDetailCard({ report, currentRainMm, userVote, onCl
         <button
           type="button"
           onClick={onClose}
+          aria-label="Tutup detail laporan"
           className="absolute top-3 right-3 w-8 h-8 rounded-full bg-slate-900/60 hover:bg-slate-900/80 text-white flex items-center justify-center transition"
         >
           <X className="w-4 h-4" />
@@ -57,7 +59,7 @@ export default function ReportDetailCard({ report, currentRainMm, userVote, onCl
           {report.is_verified && (
             <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500 text-white shadow-sm flex items-center gap-1">
               <BadgeCheck className="w-3.5 h-3.5" />
-              Terverifikasi Petugas
+              Ditinjau Pengelola
             </span>
           )}
         </div>
@@ -72,7 +74,6 @@ export default function ReportDetailCard({ report, currentRainMm, userVote, onCl
       </div>
 
       <div className="p-4 overflow-y-auto custom-scrollbar space-y-3">
-        {/* Kelayakan Kendaraan */}
         <div className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-2 ${passability.badgeClass}`}>
           <Car className="w-4 h-4 shrink-0" />
           <span>{passability.label}</span>
@@ -91,8 +92,10 @@ export default function ReportDetailCard({ report, currentRainMm, userVote, onCl
             <span className="text-base font-extrabold text-slate-900">{report.water_depth_cm} cm</span>
           </div>
           <div className="bg-slate-50 border border-slate-100 rounded-xl p-2.5">
-            <span className="text-[11px] text-slate-500 block">Curah Hujan Lokal</span>
-            <span className="text-base font-extrabold text-blue-600">{currentRainMm} mm</span>
+            <span className="text-[11px] text-slate-500 block">Prakiraan Hujan</span>
+            <span className="text-base font-extrabold text-blue-600">
+              {currentRainMm !== null && currentRainMm !== undefined ? `${currentRainMm} mm` : 'N/A'}
+            </span>
           </div>
         </div>
 
@@ -101,7 +104,10 @@ export default function ReportDetailCard({ report, currentRainMm, userVote, onCl
           <p className="text-xs text-slate-700 leading-relaxed mt-1">{report.description || 'Tidak ada keterangan tambahan.'}</p>
         </div>
 
-        {/* Google Maps & Share WA */}
+        <p className="text-[10px] text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-2 leading-relaxed">
+          {SAFETY_NOTICE}
+        </p>
+
         <div className="grid grid-cols-2 gap-2">
           <a
             href={mapsUrl}
