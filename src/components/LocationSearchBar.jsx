@@ -33,9 +33,15 @@ const LOCAL_PLACES = [
   }))
 ];
 
+function createSessionToken() {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+  return `sess-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 function parseCoordinatesOrMapsUrl(text) {
   const raw = text.trim();
-  // Match Google Maps @lat,lng or q=lat,lng
   const urlMatch = raw.match(/(?:@|q=)(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);
   if (urlMatch) {
     const lat = Number(urlMatch[1]);
@@ -44,7 +50,6 @@ function parseCoordinatesOrMapsUrl(text) {
       return { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)), label: `Koordinat (${lat.toFixed(4)}, ${lng.toFixed(4)})` };
     }
   }
-  // Match raw "lat, lng"
   const plainMatch = raw.match(/^(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)$/);
   if (plainMatch) {
     const lat = Number(plainMatch[1]);
@@ -63,6 +68,7 @@ export default function LocationSearchBar({ onSelectDestination, onPickOnMap, on
   const [onlineResults, setOnlineResults] = useState([]);
   const boxRef = useRef(null);
   const abortRef = useRef(null);
+  const sessionTokenRef = useRef(createSessionToken());
 
   useEffect(() => {
     const handleOutside = (e) => {
@@ -81,21 +87,43 @@ export default function LocationSearchBar({ onSelectDestination, onPickOnMap, on
       (item) =>
         item.name.toLowerCase().includes(q) ||
         item.sub.toLowerCase().includes(q)
-    ).slice(0, 5);
+    ).slice(0, 4);
   }, [query]);
 
   const parsedCoord = useMemo(() => parseCoordinatesOrMapsUrl(query), [query]);
 
   const fetchOnlinePlaces = async (rawQuery, signal) => {
     const q = rawQuery.trim();
-    if (q.length < 3) {
+    if (q.length < 2) {
       setOnlineResults([]);
       return;
     }
 
     setSearchingOnline(true);
     try {
-      // 1. Photon (Komoot) — cepat & mendukung fuzzy autocomplete area Palembang
+      // 1. Coba Google Places API (New) via Cloudflare Pages Function (/api/places)
+      try {
+        const gRes = await fetch(
+          `/api/places?action=autocomplete&q=${encodeURIComponent(q)}&session=${encodeURIComponent(sessionTokenRef.current)}`,
+          { signal }
+        );
+        if (gRes.ok) {
+          const gData = await gRes.json();
+          if (gData?.ok && gData?.configured) {
+            setOnlineResults(gData.suggestions || []);
+            return;
+          }
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+        // Fallback diam-diam ke OpenStreetMap jika /api/places belum dikonfigurasi
+      }
+
+      // 2. Fallback: Photon (Komoot) — cepat & mendukung fuzzy autocomplete area Palembang
+      if (q.length < 3) {
+        setOnlineResults([]);
+        return;
+      }
       const photonUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lat=-2.9761&lon=104.7754&limit=6&bbox=104.60,-3.15,104.92,-2.82`;
       const pRes = await fetch(photonUrl, { signal });
       let results = [];
@@ -117,7 +145,7 @@ export default function LocationSearchBar({ onSelectDestination, onPickOnMap, on
         });
       }
 
-      // 2. Fallback ke Nominatim jika Photon mengembalikan sedikit hasil
+      // 3. Fallback ke Nominatim jika Photon mengembalikan sedikit hasil
       if (results.length < 2) {
         const cleanQ = q.toLowerCase().includes('palembang') ? q : `${q}, Palembang`;
         const nomUrl = `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=id&viewbox=104.60,-3.15,104.92,-2.82&q=${encodeURIComponent(cleanQ)}`;
@@ -152,7 +180,7 @@ export default function LocationSearchBar({ onSelectDestination, onPickOnMap, on
   // Live debounced autocomplete seperti Google Maps saat user mengetik
   useEffect(() => {
     const q = query.trim();
-    if (!q || q.length < 3 || parsedCoord) {
+    if (!q || q.length < 2 || parsedCoord) {
       setOnlineResults([]);
       setSearchingOnline(false);
       return;
@@ -168,9 +196,39 @@ export default function LocationSearchBar({ onSelectDestination, onPickOnMap, on
     return () => clearTimeout(timer);
   }, [query, parsedCoord]);
 
-  const handlePick = (item) => {
+  const handlePick = async (item) => {
     setQuery(item.name);
     setOpen(false);
+
+    // Jika hasil dari Google Places Autocomplete (belum ada lat/lng), ambil koordinatnya via /api/places?action=details
+    if (item.placeId && (item.lat == null || item.lng == null)) {
+      setSearchingOnline(true);
+      try {
+        const res = await fetch(
+          `/api/places?action=details&placeId=${encodeURIComponent(item.placeId)}&session=${encodeURIComponent(sessionTokenRef.current)}`
+        );
+        const data = await res.json();
+        // Reset session token setelah 1 sesi selesai dipilih
+        sessionTokenRef.current = createSessionToken();
+        if (data?.ok && data.lat != null && data.lng != null) {
+          setOnlineResults([]);
+          onSelectDestination({
+            ...item,
+            lat: data.lat,
+            lng: data.lng,
+            sub: data.address || item.sub
+          });
+          return;
+        }
+        if (onToast) onToast('Gagal mengambil koordinat lokasi dari Google Maps.', 'warning');
+      } catch {
+        if (onToast) onToast('Gagal mengambil detail lokasi.', 'warning');
+      } finally {
+        setSearchingOnline(false);
+      }
+      return;
+    }
+
     setOnlineResults([]);
     onSelectDestination(item);
   };
@@ -191,22 +249,26 @@ export default function LocationSearchBar({ onSelectDestination, onPickOnMap, on
       handlePick(combinedResults[0]);
       return;
     }
-    if (query.trim().length >= 3) {
+    if (query.trim().length >= 2) {
       if (abortRef.current) abortRef.current.abort();
       const ctrl = new AbortController();
       abortRef.current = ctrl;
       fetchOnlinePlaces(query, ctrl.signal);
       setOpen(true);
     } else if (onToast) {
-      onToast('Ketik minimal 3 huruf nama tempat/jalan di Palembang.', 'info');
+      onToast('Ketik minimal 2 huruf nama tempat/jalan di Palembang.', 'info');
     }
   };
 
   const combinedResults = useMemo(() => {
     const seen = new Set();
     const merged = [];
-    for (const item of [...localMatches, ...onlineResults]) {
-      const key = `${item.lat.toFixed(3)},${item.lng.toFixed(3)}`;
+    // Utamakan hasil Google Places di atas jika tersedia
+    const prioritized = [...onlineResults, ...localMatches];
+    for (const item of prioritized) {
+      const key = item.placeId
+        ? item.placeId
+        : `${item.name.toLowerCase()}-${item.lat != null ? item.lat.toFixed(3) : ''}`;
       if (!seen.has(key)) {
         seen.add(key);
         merged.push(item);
@@ -227,7 +289,7 @@ export default function LocationSearchBar({ onSelectDestination, onPickOnMap, on
             setQuery(e.target.value);
             setOpen(true);
           }}
-          placeholder="Cari jalan, tempat, atau tempel link Maps..."
+          placeholder="Cari tempat, kantor, atau jalan..."
           className="w-full pl-8 pr-7 py-1.5 rounded-xl border border-slate-200 bg-slate-50/90 focus:bg-white focus:border-blue-400 focus:outline-none text-xs text-slate-800 placeholder:text-slate-400 transition"
         />
         {searchingOnline ? (
@@ -283,7 +345,13 @@ export default function LocationSearchBar({ onSelectDestination, onPickOnMap, on
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-1.5">
                     <span className="text-xs font-semibold text-slate-900 truncate">{item.name}</span>
-                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">
+                    <span
+                      className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                        item.kind === 'Google'
+                          ? 'bg-blue-100 text-blue-700'
+                          : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
                       {item.kind}
                     </span>
                   </div>
@@ -294,7 +362,7 @@ export default function LocationSearchBar({ onSelectDestination, onPickOnMap, on
 
             {!parsedCoord && query.trim().length >= 3 && !searchingOnline && combinedResults.length === 0 && (
               <div className="px-3 py-2.5 text-[11px] text-slate-500">
-                Lokasi <strong>"{query.trim()}"</strong> belum terdaftar di OpenStreetMap. Coba ketik nama jalannya, tempel koordinat/link Google Maps, atau pilih langsung di peta.
+                Lokasi <strong>"{query.trim()}"</strong> belum ditemukan. Coba nama jalan terdekat, tempel link Google Maps, atau pilih langsung di peta.
               </div>
             )}
 
