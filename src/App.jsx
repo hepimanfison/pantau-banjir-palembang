@@ -208,6 +208,7 @@ export default function App() {
       );
     } catch (err) {
       showToast(`Gagal mengirim laporan: ${err.message}`, 'error');
+      throw err;
     }
   };
 

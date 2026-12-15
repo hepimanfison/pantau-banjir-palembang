@@ -89,7 +89,7 @@ export default function ReportDetailCard({ report, currentRainMm, userVote, onCl
         <div className="grid grid-cols-2 gap-2.5">
           <div className="bg-slate-50 border border-slate-100 rounded-xl p-2.5">
             <span className="text-[11px] text-slate-500 block">Estimasi Tinggi Air</span>
-            <span className="text-base font-extrabold text-slate-900">{report.water_depth_cm} cm</span>
+            <span className="text-base font-extrabold text-slate-900">{report.water_depth_cm > 0 ? `${report.water_depth_cm} cm` : 'Tidak tahu'}</span>
           </div>
           <div className="bg-slate-50 border border-slate-100 rounded-xl p-2.5">
             <span className="text-[11px] text-slate-500 block">Prakiraan Hujan</span>

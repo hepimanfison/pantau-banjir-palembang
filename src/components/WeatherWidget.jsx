@@ -8,7 +8,7 @@ import {
   ExternalLink,
   Clock
 } from 'lucide-react';
-import { getWeatherAlertStatus } from '../lib/weather';
+import { getWeatherAlertStatus, getWeatherAgeMinutes } from '../lib/weather';
 
 function formatBmkgPubDate(pubDate) {
   if (!pubDate) return '';
@@ -29,6 +29,8 @@ export default function WeatherWidget({ weather, onRefresh }) {
   const [bmkgExpanded, setBmkgExpanded] = useState(false);
 
   const isLive = weather.source === 'live';
+  const ageMin = getWeatherAgeMinutes(weather);
+  const isStale = ageMin !== null && ageMin > 60;
   const alertInfo = getWeatherAlertStatus(weather.todayMm, weather.source);
   const bmkgAlerts = weather.bmkgAlerts || [];
   const primaryAlert = bmkgAlerts[0];
@@ -197,7 +199,14 @@ export default function WeatherWidget({ weather, onRefresh }) {
             </div>
           ) : null}
 
-          <p className="text-[10px] text-slate-400 text-right">{weather.updatedAt}</p>
+          {isStale && (
+            <p className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">
+              Data cuaca terakhir {ageMin} menit lalu. Mungkin tidak sesuai kondisi sekarang.
+            </p>
+          )}
+          <p className="text-[10px] text-slate-400 text-right">
+            {isLive && ageMin !== null ? `Prakiraan • Open-Meteo • ${ageMin === 0 ? 'baru saja' : `${ageMin} menit lalu`}` : weather.updatedAt}
+          </p>
         </div>
       )}
     </section>
