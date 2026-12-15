@@ -7,6 +7,175 @@ export const RISK_STYLE_MAP = {
   low: { color: '#eab308', fillColor: '#eab308', fillOpacity: 0.15, weight: 2, label: 'Risiko Rendah' }
 };
 
+/**
+ * 11 Titik Rawan Banjir Historis Kota Palembang (referensi fokus penanganan drainase Pemkot/BPBD)
+ * thresholdMm: ambang batas akumulasi hujan indikatif (mm) sebelum genangan mulai terbentuk
+ * tidalSensitive: apakah lokasi terpengaruh langsung pasang Sungai Musi (backwater)
+ */
+export const HISTORICAL_HOTSPOTS = [
+  {
+    id: 'hs-simpang-polda',
+    name: 'Simpang Polda – Jl. Demang Lebar Daun (UIGM)',
+    subDas: 'Sub-DAS Bendung',
+    lat: -2.9652,
+    lng: 104.7588,
+    thresholdMm: 30,
+    tidalSensitive: false,
+    cause: 'Penyempitan aliran pada crossdrain bawah flyover & gangguan drainase simpang.',
+    altRoute: 'Gunakan Jl. Sumpah Pemuda atau Jl. Angkatan 45 saat hujan lebat.'
+  },
+  {
+    id: 'hs-basuki-rahmat',
+    name: 'Jl. Basuki Rahmat (Bank Sinarmas / Simpang Patal)',
+    subDas: 'Sub-DAS Bendung',
+    lat: -2.9605,
+    lng: 104.7685,
+    thresholdMm: 25,
+    tidalSensitive: true,
+    cause: 'Cekungan rendah & dipengaruhi langsung pasang air Sungai Musi.',
+    altRoute: 'Hindari lajur lambat depan Bank Sinarmas; alihkan via Jl. R. Soekamto.'
+  },
+  {
+    id: 'hs-mayor-ruslan',
+    name: 'Jl. Mayor Ruslan (Kolam IBA) – Bay Salim',
+    subDas: 'Sub-DAS Bendung',
+    lat: -2.9665,
+    lng: 104.7645,
+    thresholdMm: 35,
+    tidalSensitive: false,
+    cause: 'Sedimentasi saluran dan penyempitan aliran (bottleneck) menuju Kolam IBA.',
+    altRoute: 'Gunakan Jl. Veteran atau Jl. Jend. Sudirman.'
+  },
+  {
+    id: 'hs-sekip',
+    name: 'Kawasan Sekip & Jl. Amphibi',
+    subDas: 'Sub-DAS Bendung',
+    lat: -2.9590,
+    lng: 104.7580,
+    thresholdMm: 30,
+    tidalSensitive: true,
+    cause: 'Limpasan Sungai Bendung saat debit hujan tinggi bersamaan pasang Musi.',
+    altRoute: 'Pantau ketinggian air di jembatan Sekip sebelum melintas.'
+  },
+  {
+    id: 'hs-siti-khodijah',
+    name: 'Jl. Demang Lebar Daun (RS Islam Siti Khodijah)',
+    subDas: 'Sub-DAS Lambidaro',
+    lat: -2.9765,
+    lng: 104.7370,
+    thresholdMm: 32,
+    tidalSensitive: true,
+    cause: 'Sedimentasi outlet kolam retensi, pengaruh pasang sungai & penyempitan sempadan.',
+    altRoute: 'Gunakan jalur lingkar Jl. POM IX atau Jl. Soekarno-Hatta.'
+  },
+  {
+    id: 'hs-rivai-angkatan45',
+    name: 'Jl. Kapten A. Rivai (Simpang 5) – Angkatan 45',
+    subDas: 'Sub-DAS Sekanak',
+    lat: -2.9795,
+    lng: 104.7495,
+    thresholdMm: 38,
+    tidalSensitive: false,
+    cause: 'Kapasitas saluran & dimensi outlet crossdrain kecil saat debit puncak.',
+    altRoute: 'Alihkan kendaraan kecil via Jl. Tasik atau Jl. Radial.'
+  },
+  {
+    id: 'hs-kambang-iwak',
+    name: 'Kawasan Kambang Iwak Besak (Jl. Tasik)',
+    subDas: 'Sub-DAS Sekanak',
+    lat: -2.9903,
+    lng: 104.7465,
+    thresholdMm: 45,
+    tidalSensitive: false,
+    cause: 'Tingginya sedimentasi pada badan air kolam retensi Kambang Iwak.',
+    altRoute: 'Gunakan sisi luar Jl. Merdeka saat air kolam meluap.'
+  },
+  {
+    id: 'hs-burlian-palimo',
+    name: 'Jl. Kol. H. Burlian (Palimo – KM 5)',
+    subDas: 'Sub-DAS Lambidaro',
+    lat: -2.9485,
+    lng: 104.7325,
+    thresholdMm: 40,
+    tidalSensitive: false,
+    cause: 'Sedimentasi tinggi dan penumpukan sampah pada saluran crossdrain.',
+    altRoute: 'Gunakan lajur tengah yang lebih tinggi atau Jl. Soekarno-Hatta.'
+  },
+  {
+    id: 'hs-asrama-haji',
+    name: 'Kawasan Asrama Haji (Jl. Letjen Harun Sohar)',
+    subDas: 'Sub-DAS Lambidaro / Talang Jambe',
+    lat: -2.9196,
+    lng: 104.7118,
+    thresholdMm: 42,
+    tidalSensitive: false,
+    cause: 'Penyempitan aliran (bottleneck) pada pintu masuk saluran utama.',
+    altRoute: 'Gunakan akses Jl. Bypass Alang-Alang Lebar.'
+  },
+  {
+    id: 'hs-ra-rozak',
+    name: 'Jl. R.A. Rozak (Kumbang & Sekitarnya)',
+    subDas: 'Sub-DAS Buah',
+    lat: -2.9686,
+    lng: 104.7725,
+    thresholdMm: 42,
+    tidalSensitive: true,
+    cause: 'Kapasitas drainase kawasan timur & perlambatan aliran saat pasang Sungai Musi.',
+    altRoute: 'Gunakan Jl. MP Mangkunegara.'
+  },
+  {
+    id: 'hs-parameswara',
+    name: 'Jl. Demang Lebar Daun (Simpang Parameswara)',
+    subDas: 'Sub-DAS Lambidaro',
+    lat: -2.9926,
+    lng: 104.7268,
+    thresholdMm: 48,
+    tidalSensitive: false,
+    cause: 'Luapan saluran drainase sisi barat menuju kawasan Bukit Lama.',
+    altRoute: 'Ambil lajur kanan yang lebih tinggi atau via Jl. Macan Lindungan.'
+  }
+];
+
+/**
+ * Evaluasi status risiko indikatif suatu titik historis berdasarkan
+ * akumulasi hujan (intensitas * durasi jam) dan faktor pasang Sungai Musi.
+ */
+export function evaluateHotspotRisk(hotspot, durationHours, intensityMmPerHour, musiHighTide) {
+  const totalRainMm = durationHours * intensityMmPerHour;
+  const effectiveThreshold = hotspot.tidalSensitive && musiHighTide
+    ? Math.round(hotspot.thresholdMm * 0.72)
+    : hotspot.thresholdMm;
+
+  if (totalRainMm >= effectiveThreshold) {
+    return {
+      level: 'flood',
+      label: 'Rawan Banjir',
+      color: '#ef4444',
+      bgClass: 'bg-red-500 text-white',
+      effectiveThreshold,
+      totalRainMm
+    };
+  }
+  if (totalRainMm >= effectiveThreshold * 0.65) {
+    return {
+      level: 'watch',
+      label: 'Waspada Genangan',
+      color: '#f59e0b',
+      bgClass: 'bg-amber-400 text-slate-900',
+      effectiveThreshold,
+      totalRainMm
+    };
+  }
+  return {
+    level: 'safe',
+    label: 'Relatif Aman',
+    color: '#10b981',
+    bgClass: 'bg-emerald-500 text-white',
+    effectiveThreshold,
+    totalRainMm
+  };
+}
+
 export function getDefaultRiskLayers() {
   return [
     {

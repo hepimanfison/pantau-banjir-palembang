@@ -6,6 +6,8 @@ import {
   RISK_STYLE_MAP,
   HEALTH_AND_EVAC_FACILITIES,
   RIVERS_GEOJSON,
+  HISTORICAL_HOTSPOTS,
+  evaluateHotspotRisk,
   getSeverityMeta
 } from '../lib/geo';
 
@@ -21,6 +23,9 @@ export default function FloodMap({
   selectedReportId,
   flyTarget,
   isPickMode,
+  simDuration,
+  simIntensity,
+  musiHighTide,
   onSelectReport,
   onMapPick
 }) {
@@ -63,10 +68,10 @@ export default function FloodMap({
       risk: L.layerGroup().addTo(map),
       rivers: L.layerGroup(),
       facilities: L.layerGroup(),
+      hotspots: L.layerGroup().addTo(map),
       reports: L.layerGroup().addTo(map)
     };
 
-    // Static rivers
     L.geoJSON(RIVERS_GEOJSON, {
       style: (f) => ({ color: '#0284c7', weight: f?.properties?.width || 3, opacity: 0.85 }),
       onEachFeature: (f, lyr) => {
@@ -74,7 +79,6 @@ export default function FloodMap({
       }
     }).addTo(groupsRef.current.rivers);
 
-    // Static health facilities & evac posts
     HEALTH_AND_EVAC_FACILITIES.forEach((fac) => {
       const isHosp = fac.type === 'hospital';
       const bg = isHosp ? '#059669' : '#7c3aed';
@@ -105,7 +109,6 @@ export default function FloodMap({
     };
   }, []);
 
-  // Switch basemap
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -119,7 +122,6 @@ export default function FloodMap({
     });
   }, [basemap]);
 
-  // Toggle layers visibility
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -131,7 +133,6 @@ export default function FloodMap({
     });
   }, [layerVisibility]);
 
-  // Render Risk Polygons
   useEffect(() => {
     const grp = groupsRef.current.risk;
     if (!grp) return;
@@ -154,13 +155,44 @@ export default function FloodMap({
             lyr.bindPopup(`<div><div style="font-size:10px;font-weight:700;color:${cfg.color};text-transform:uppercase;">${cfg.label}</div><div style="font-size:12px;font-weight:700;">${escapeHtml(title)}</div><div style="font-size:11px;color:#475569;margin-top:3px;">${escapeHtml(desc)}</div></div>`);
           }
         }).addTo(grp);
-      } catch {
-        // Ignore invalid GeoJSON
-      }
+      } catch {}
     });
   }, [riskLayers]);
 
-  // Render Flood Report Markers
+  // Render 11 Historical Flood Hotspots dynamically colored by Rainfall Simulator
+  useEffect(() => {
+    const grp = groupsRef.current.hotspots;
+    if (!grp) return;
+    grp.clearLayers();
+
+    HISTORICAL_HOTSPOTS.forEach((hs) => {
+      const evalRes = evaluateHotspotRisk(hs, simDuration, simIntensity, musiHighTide);
+      const isAlert = evalRes.level === 'flood';
+      const marker = L.circleMarker([hs.lat, hs.lng], {
+        radius: isAlert ? 11 : 8,
+        color: '#ffffff',
+        weight: 2.5,
+        fillColor: evalRes.color,
+        fillOpacity: isAlert ? 0.95 : 0.85
+      });
+      marker.bindPopup(`
+        <div style="font-family:Inter,sans-serif;min-width:220px;max-width:260px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px;">
+            <span style="font-size:10px;font-weight:700;text-transform:uppercase;color:${evalRes.color};">${evalRes.label}</span>
+            <span style="font-size:10px;color:#64748b;">${escapeHtml(hs.subDas)}</span>
+          </div>
+          <div style="font-size:12px;font-weight:700;color:#0f172a;">${escapeHtml(hs.name)}</div>
+          <div style="font-size:11px;color:#475569;margin-top:4px;"><strong>Penyebab Historis:</strong> ${escapeHtml(hs.cause)}</div>
+          <div style="font-size:11px;color:#0369a1;margin-top:4px;"><strong>Rute Alternatif:</strong> ${escapeHtml(hs.altRoute)}</div>
+          <div style="font-size:10px;color:#64748b;margin-top:6px;padding-top:4px;border-top:1px solid #e2e8f0;">
+            Simulasi ${evalRes.totalRainMm} mm vs ambang ${evalRes.effectiveThreshold} mm${hs.tidalSensitive && musiHighTide ? ' (faktor pasang Musi)' : ''}
+          </div>
+        </div>
+      `);
+      marker.addTo(grp);
+    });
+  }, [simDuration, simIntensity, musiHighTide]);
+
   useEffect(() => {
     const grp = groupsRef.current.reports;
     if (!grp) return;
@@ -185,7 +217,6 @@ export default function FloodMap({
     });
   }, [reports, selectedReportId, onSelectReport]);
 
-  // FlyTo trigger
   useEffect(() => {
     if (mapRef.current && flyTarget) {
       mapRef.current.flyTo([flyTarget.lat, flyTarget.lng], flyTarget.zoom || 15, { duration: 0.9 });

@@ -8,10 +8,11 @@ import WeatherWidget from './components/WeatherWidget';
 import ReportDetailCard from './components/ReportDetailCard';
 import ReportFormModal from './components/ReportFormModal';
 import AdminDashboard from './components/AdminDashboard';
+import RainSimulatorPanel from './components/RainSimulatorPanel';
 import { DataService } from './lib/dataService';
 import { isSupabaseConfigured } from './lib/supabase';
 import { fetchLiveWeatherAndAlerts, buildFallbackWeather, getWeatherAlertStatus } from './lib/weather';
-import { getSeverityMeta } from './lib/geo';
+import { getSeverityMeta, HISTORICAL_HOTSPOTS, evaluateHotspotRisk } from './lib/geo';
 
 export default function App() {
   const [reports, setReports] = useState([]);
@@ -27,10 +28,15 @@ export default function App() {
   const [basemap, setBasemap] = useState('osm');
   const [layerVisibility, setLayerVisibility] = useState({
     reports: true,
+    hotspots: true,
     risk: true,
     facilities: false,
     rivers: false
   });
+  const [sidebarTab, setSidebarTab] = useState('hotspots'); // 'hotspots' | 'reports'
+  const [simDuration, setSimDuration] = useState(2);
+  const [simIntensity, setSimIntensity] = useState(20);
+  const [musiHighTide, setMusiHighTide] = useState(false);
 
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [isPickMode, setIsPickMode] = useState(false);
@@ -83,6 +89,22 @@ export default function App() {
     if (activeFilter === 'receded') return sorted.filter((r) => r.status === 'receded');
     return sorted.filter((r) => r.status === 'active' && r.severity === activeFilter);
   }, [reports, activeFilter]);
+
+  const hotspotEvaluations = useMemo(() => {
+    return HISTORICAL_HOTSPOTS.map((hs) => ({
+      ...hs,
+      eval: evaluateHotspotRisk(hs, simDuration, simIntensity, musiHighTide)
+    })).sort((a, b) => {
+      const rank = { flood: 0, watch: 1, safe: 2 };
+      return rank[a.eval.level] - rank[b.eval.level];
+    });
+  }, [simDuration, simIntensity, musiHighTide]);
+
+  const hotspotSummary = useMemo(() => ({
+    flood: hotspotEvaluations.filter((h) => h.eval.level === 'flood').length,
+    watch: hotspotEvaluations.filter((h) => h.eval.level === 'watch').length,
+    safe: hotspotEvaluations.filter((h) => h.eval.level === 'safe').length
+  }), [hotspotEvaluations]);
 
   const selectedReport = useMemo(
     () => reports.find((r) => r.id === selectedReportId) || null,
@@ -183,6 +205,9 @@ export default function App() {
         selectedReportId={selectedReportId}
         flyTarget={flyTarget}
         isPickMode={isPickMode}
+        simDuration={simDuration}
+        simIntensity={simIntensity}
+        musiHighTide={musiHighTide}
         onSelectReport={handleSelectReport}
         onMapPick={(lat, lng) => {
           setPickedCoords({ lat, lng });
@@ -269,18 +294,60 @@ export default function App() {
         } ${sidebarCollapsedDesktop ? 'lg:-translate-x-[332px]' : 'lg:translate-x-0'}`}
       >
         <div className="relative h-full bg-white/95 backdrop-blur-md border border-slate-200/80 shadow-xl rounded-2xl flex flex-col overflow-hidden">
-          <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
-            <div>
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">Laporan Banjir Terbaru</h2>
-              <p className="text-[11px] text-slate-500 mt-0.5">Menampilkan {filteredReports.length} dari {reports.length} titik</p>
+          <div className="px-3 pt-3 pb-2 border-b border-slate-100 bg-slate-50/70 space-y-2">
+            <div className="flex items-center justify-between">
+              <div className="grid grid-cols-2 gap-1 bg-slate-200/70 p-1 rounded-xl w-full mr-1">
+                <button
+                  type="button"
+                  onClick={() => setSidebarTab('hotspots')}
+                  className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${
+                    sidebarTab === 'hotspots' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Rawan Historis ({HISTORICAL_HOTSPOTS.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSidebarTab('reports')}
+                  className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${
+                    sidebarTab === 'reports' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Laporan Warga ({reports.length})
+                </button>
+              </div>
+              <button type="button" onClick={() => setSidebarOpenMobile(false)} className="lg:hidden p-1.5 rounded-lg text-slate-500">
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            <button type="button" onClick={() => setSidebarOpenMobile(false)} className="lg:hidden p-1.5 rounded-lg text-slate-500">
-              <X className="w-4 h-4" />
-            </button>
           </div>
 
           <div className="flex-1 overflow-y-auto custom-scrollbar p-2.5 space-y-2">
-            {filteredReports.length === 0 ? (
+            {sidebarTab === 'hotspots' ? (
+              hotspotEvaluations.map((hs) => (
+                <button
+                  key={hs.id}
+                  type="button"
+                  onClick={() => {
+                    setFlyTarget({ lat: hs.lat, lng: hs.lng, zoom: 15, ts: Date.now() });
+                    setSidebarOpenMobile(false);
+                  }}
+                  className="w-full text-left p-3 rounded-xl border border-slate-200/80 bg-white hover:bg-slate-50 transition"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-900 leading-snug">{hs.name}</span>
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${hs.eval.bgClass}`}>
+                      {hs.eval.label}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 line-clamp-2 mt-1">{hs.cause}</p>
+                  <div className="flex items-center justify-between text-[10px] text-slate-400 mt-2 pt-1.5 border-t border-slate-100">
+                    <span>{hs.subDas}</span>
+                    <span>Ambang: {hs.eval.effectiveThreshold} mm</span>
+                  </div>
+                </button>
+              ))
+            ) : filteredReports.length === 0 ? (
               <div className="text-center py-10 px-4">
                 <p className="text-xs font-semibold text-slate-600">
                   {isSupabaseConfigured ? 'Belum ada laporan banjir aktif saat ini.' : 'Tidak ada laporan pada filter ini.'}
@@ -345,6 +412,7 @@ export default function App() {
           <div className="px-3.5 py-2.5 space-y-2 border-t border-slate-100 text-xs">
             {[
               { key: 'reports', label: 'Titik Laporan Banjir Warga', dot: 'bg-red-500 rounded-full' },
+              { key: 'hotspots', label: '11 Titik Rawan Historis Pemkot', dot: 'bg-amber-400 rounded-full' },
               { key: 'risk', label: 'Zona Rawan Banjir Historis', dot: 'bg-orange-400 rounded-sm' },
               { key: 'facilities', label: 'Faskes & Posko Evakuasi', dot: 'bg-emerald-600 rounded-sm' },
               { key: 'rivers', label: 'Jaringan Sungai & Kanal Utama', dot: 'bg-sky-500 h-1 rounded-full' }
@@ -386,6 +454,22 @@ export default function App() {
       </section>
 
       <WeatherWidget weather={weather} onRefresh={() => { loadWeather(); showToast('Data cuaca diperbarui.', 'info'); }} />
+
+      <RainSimulatorPanel
+        durationHours={simDuration}
+        intensityMm={simIntensity}
+        musiHighTide={musiHighTide}
+        summary={hotspotSummary}
+        onChangeDuration={setSimDuration}
+        onChangeIntensity={setSimIntensity}
+        onToggleTide={setMusiHighTide}
+        onSyncLiveWeather={() => {
+          const liveRate = Math.max(5, Math.min(50, Math.round((weather.currentMm || 10) / 5) * 5 || 10));
+          setSimIntensity(liveRate);
+          setSimDuration(1);
+          showToast(`Disinkronkan dengan curah hujan saat ini (${weather.currentMm} mm).`, 'info');
+        }}
+      />
 
       <ReportDetailCard
         report={selectedReport}
