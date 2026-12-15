@@ -1,0 +1,328 @@
+import { supabase, isSupabaseConfigured } from './supabase';
+import { getDefaultRiskLayers, checkPointInRiskZones } from './geo';
+
+const STORAGE_KEYS = {
+  REPORTS: 'palembang_flood_reports_v2',
+  RISK_LAYERS: 'palembang_risk_layers_v2',
+  VOTES: 'palembang_flood_votes_v2'
+};
+
+function safeGet(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function safeSet(key, val) {
+  try {
+    localStorage.setItem(key, JSON.stringify(val));
+  } catch {
+    // Quota atau mode privasi
+  }
+}
+
+/**
+ * Data simulasi HANYA digunakan ketika VITE_SUPABASE_URL belum diisi.
+ * Begitu Supabase aktif, data dummy OTOMATIS dimatikan agar publik hanya melihat data real.
+ */
+export function getLocalMockReports() {
+  const now = Date.now();
+  const hr = 3600 * 1000;
+  const day = 24 * hr;
+  return [
+    {
+      id: 'sim-001',
+      created_at: new Date(now - 25 * 60 * 1000).toISOString(),
+      location_name: 'Jl. Basuki Rahmat / Simpang Patal',
+      latitude: -2.9605,
+      longitude: 104.7685,
+      severity: 'high',
+      water_depth_cm: 85,
+      description: '[Mode Lokal] Genangan tinggi di kedua lajur arah Simpang Patal. Motor disarankan memutar.',
+      photo_url: '',
+      status: 'active',
+      is_verified: true,
+      still_flooded_count: 14,
+      receded_count: 1,
+      in_risk_zone: true
+    },
+    {
+      id: 'sim-002',
+      created_at: new Date(now - 2 * hr).toISOString(),
+      location_name: 'Simpang Polda / Jl. Jend. Sudirman',
+      latitude: -2.9652,
+      longitude: 104.7588,
+      severity: 'medium',
+      water_depth_cm: 45,
+      description: '[Mode Lokal] Genangan setinggi setengah ban mobil, lalu lintas melambat.',
+      photo_url: '',
+      status: 'active',
+      is_verified: true,
+      still_flooded_count: 9,
+      receded_count: 2,
+      in_risk_zone: true
+    },
+    {
+      id: 'sim-003',
+      created_at: new Date(now - 1 * day).toISOString(),
+      location_name: 'Jl. Demang Lebar Daun (Simpang Parameswara)',
+      latitude: -2.9926,
+      longitude: 104.7268,
+      severity: 'medium',
+      water_depth_cm: 50,
+      description: '[Mode Lokal] Luapan drainase di sisi kiri jalan menuju Bukit Lama.',
+      photo_url: '',
+      status: 'active',
+      is_verified: false,
+      still_flooded_count: 6,
+      receded_count: 1,
+      in_risk_zone: true
+    }
+  ];
+}
+
+export const DataService = {
+  isProductionSupabase: isSupabaseConfigured,
+
+  getVotes() {
+    return safeGet(STORAGE_KEYS.VOTES, {});
+  },
+
+  saveVotes(votes) {
+    safeSet(STORAGE_KEYS.VOTES, votes);
+  },
+
+  async fetchReports() {
+    if (isSupabaseConfigured) {
+      // MODE PRODUKSI: 100% data real dari Supabase (NOL data dummy)
+      const { data, error } = await supabase
+        .from('flood_reports')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      return data || [];
+    }
+    const saved = safeGet(STORAGE_KEYS.REPORTS, null);
+    return Array.isArray(saved) ? saved : getLocalMockReports();
+  },
+
+  async fetchRiskLayers() {
+    if (isSupabaseConfigured) {
+      const { data, error } = await supabase
+        .from('risk_layers')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      // Jika tabel risk_layers masih kosong di Supabase, tampilkan poligon dasar Palembang sebagai referensi peta
+      return data && data.length > 0 ? data : getDefaultRiskLayers();
+    }
+    const saved = safeGet(STORAGE_KEYS.RISK_LAYERS, null);
+    return Array.isArray(saved) && saved.length ? saved : getDefaultRiskLayers();
+  },
+
+  async uploadPhoto(blob) {
+    if (!blob) return '';
+    if (isSupabaseConfigured) {
+      const fileName = `flood_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.jpg`;
+      const { error } = await supabase.storage
+        .from('report-photos')
+        .upload(fileName, blob, { contentType: 'image/jpeg', upsert: false });
+      if (error) throw error;
+      const { data } = supabase.storage.from('report-photos').getPublicUrl(fileName);
+      return data?.publicUrl || '';
+    }
+    return '';
+  },
+
+  async createReport(payload, riskLayers) {
+    const inRisk = checkPointInRiskZones(payload.latitude, payload.longitude, riskLayers);
+    const record = {
+      location_name: payload.location_name,
+      latitude: payload.latitude,
+      longitude: payload.longitude,
+      severity: payload.severity,
+      water_depth_cm: payload.water_depth_cm,
+      description: payload.description,
+      photo_url: payload.photo_url || '',
+      status: 'active',
+      is_verified: false,
+      still_flooded_count: 1,
+      receded_count: 0,
+      in_risk_zone: inRisk
+    };
+
+    if (isSupabaseConfigured) {
+      const { data, error } = await supabase
+        .from('flood_reports')
+        .insert([record])
+        .select()
+        .single();
+      if (error) throw error;
+      return data;
+    }
+
+    const localRecord = {
+      ...record,
+      id: 'local-' + Date.now(),
+      created_at: new Date().toISOString()
+    };
+    const current = await this.fetchReports();
+    const updated = [localRecord, ...current];
+    safeSet(STORAGE_KEYS.REPORTS, updated);
+    return localRecord;
+  },
+
+  async voteReport(report, voteType) {
+    const nextStill = report.still_flooded_count + (voteType === 'still' ? 1 : 0);
+    const nextReceded = report.receded_count + (voteType === 'receded' ? 1 : 0);
+    const shouldRecede = nextReceded >= 5 && nextReceded > nextStill;
+    const nextStatus = shouldRecede ? 'receded' : report.status;
+
+    if (isSupabaseConfigured) {
+      const { data, error } = await supabase
+        .from('flood_reports')
+        .update({
+          still_flooded_count: nextStill,
+          receded_count: nextReceded,
+          status: nextStatus
+        })
+        .eq('id', report.id)
+        .select()
+        .single();
+      if (error) throw error;
+      return { updated: data, autoReceded: shouldRecede && report.status !== 'receded' };
+    }
+
+    const current = await this.fetchReports();
+    let updatedRow = null;
+    const nextList = current.map((r) => {
+      if (r.id !== report.id) return r;
+      updatedRow = { ...r, still_flooded_count: nextStill, receded_count: nextReceded, status: nextStatus };
+      return updatedRow;
+    });
+    safeSet(STORAGE_KEYS.REPORTS, nextList);
+    return { updated: updatedRow, autoReceded: shouldRecede && report.status !== 'receded' };
+  },
+
+  async updateReport(id, patch) {
+    if (isSupabaseConfigured) {
+      const { data, error } = await supabase
+        .from('flood_reports')
+        .update(patch)
+        .eq('id', id)
+        .select()
+        .single();
+      if (error) throw error;
+      return data;
+    }
+    const current = await this.fetchReports();
+    let updatedRow = null;
+    const nextList = current.map((r) => {
+      if (r.id !== id) return r;
+      updatedRow = { ...r, ...patch };
+      return updatedRow;
+    });
+    safeSet(STORAGE_KEYS.REPORTS, nextList);
+    return updatedRow;
+  },
+
+  async deleteReport(id) {
+    if (isSupabaseConfigured) {
+      const { error } = await supabase.from('flood_reports').delete().eq('id', id);
+      if (error) throw error;
+      return true;
+    }
+    const current = await this.fetchReports();
+    safeSet(STORAGE_KEYS.REPORTS, current.filter((r) => r.id !== id));
+    return true;
+  },
+
+  async addRiskLayer(layer) {
+    if (isSupabaseConfigured) {
+      const { data, error } = await supabase
+        .from('risk_layers')
+        .insert([{
+          layer_name: layer.layer_name,
+          risk_level: layer.risk_level,
+          geojson_data: layer.geojson_data,
+          is_active: true
+        }])
+        .select()
+        .single();
+      if (error) throw error;
+      return data;
+    }
+    const current = await this.fetchRiskLayers();
+    const localLayer = { ...layer, id: 'risk-' + Date.now(), is_active: true };
+    safeSet(STORAGE_KEYS.RISK_LAYERS, [localLayer, ...current]);
+    return localLayer;
+  },
+
+  async toggleRiskLayer(layer) {
+    if (isSupabaseConfigured && !String(layer.id).startsWith('risk-')) {
+      const { data, error } = await supabase
+        .from('risk_layers')
+        .update({ is_active: !layer.is_active })
+        .eq('id', layer.id)
+        .select()
+        .single();
+      if (error) throw error;
+      return data;
+    }
+    const current = await this.fetchRiskLayers();
+    const updated = current.map((l) => (l.id === layer.id ? { ...l, is_active: !l.is_active } : l));
+    safeSet(STORAGE_KEYS.RISK_LAYERS, updated);
+    return updated.find((l) => l.id === layer.id);
+  },
+
+  async deleteRiskLayer(id) {
+    if (isSupabaseConfigured && !String(id).startsWith('risk-')) {
+      const { error } = await supabase.from('risk_layers').delete().eq('id', id);
+      if (error) throw error;
+      return true;
+    }
+    const current = await this.fetchRiskLayers();
+    safeSet(STORAGE_KEYS.RISK_LAYERS, current.filter((l) => l.id !== id));
+    return true;
+  },
+
+  resetLocalSimulation() {
+    safeSet(STORAGE_KEYS.REPORTS, getLocalMockReports());
+    safeSet(STORAGE_KEYS.RISK_LAYERS, getDefaultRiskLayers());
+    safeSet(STORAGE_KEYS.VOTES, {});
+  },
+
+  subscribeRealtime(onChange) {
+    if (!isSupabaseConfigured) return () => {};
+    const channel = supabase
+      .channel('public:flood_reports')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'flood_reports' }, () => {
+        onChange();
+      })
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  },
+
+  async signInAdmin(email, password) {
+    if (isSupabaseConfigured) {
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      return data.session;
+    }
+    if (password === 'admin123') {
+      return { user: { email: email || 'petugas@palembang.go.id' } };
+    }
+    throw new Error('PIN salah. Gunakan PIN simulasi default: admin123');
+  },
+
+  async signOutAdmin() {
+    if (isSupabaseConfigured) {
+      await supabase.auth.signOut();
+    }
+  }
+};

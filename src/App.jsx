@@ -1,0 +1,513 @@
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import {
+  Waves, PanelLeft, X, Shield, ChevronLeft, ChevronRight, Layers,
+  ChevronDown, MapPin, ShieldCheck, CloudRain, PlusCircle, Crosshair
+} from 'lucide-react';
+import FloodMap from './components/FloodMap';
+import WeatherWidget from './components/WeatherWidget';
+import ReportDetailCard from './components/ReportDetailCard';
+import ReportFormModal from './components/ReportFormModal';
+import AdminDashboard from './components/AdminDashboard';
+import { DataService } from './lib/dataService';
+import { isSupabaseConfigured } from './lib/supabase';
+import { fetchLiveWeatherAndAlerts, buildFallbackWeather, getWeatherAlertStatus } from './lib/weather';
+import { getSeverityMeta } from './lib/geo';
+
+export default function App() {
+  const [reports, setReports] = useState([]);
+  const [riskLayers, setRiskLayers] = useState([]);
+  const [votes, setVotes] = useState(() => DataService.getVotes());
+  const [weather, setWeather] = useState(() => buildFallbackWeather());
+  const [activeFilter, setActiveFilter] = useState('all');
+  const [selectedReportId, setSelectedReportId] = useState(null);
+  const [flyTarget, setFlyTarget] = useState(null);
+  const [sidebarOpenMobile, setSidebarOpenMobile] = useState(false);
+  const [sidebarCollapsedDesktop, setSidebarCollapsedDesktop] = useState(false);
+  const [layersCollapsed, setLayersCollapsed] = useState(false);
+  const [basemap, setBasemap] = useState('osm');
+  const [layerVisibility, setLayerVisibility] = useState({
+    reports: true,
+    risk: true,
+    facilities: false,
+    rivers: false
+  });
+
+  const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [isPickMode, setIsPickMode] = useState(false);
+  const [pickedCoords, setPickedCoords] = useState(null);
+
+  const [adminLoggedIn, setAdminLoggedIn] = useState(false);
+  const [showAdminDashboard, setShowAdminDashboard] = useState(false);
+  const [loginModalOpen, setLoginModalOpen] = useState(false);
+  const [loginEmail, setLoginEmail] = useState('petugas@palembang.go.id');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+
+  const [toast, setToast] = useState(null);
+
+  const showToast = useCallback((message, type = 'info') => {
+    setToast({ message, type, id: Date.now() });
+    setTimeout(() => setToast((t) => (t && Date.now() - t.id >= 2900 ? null : t)), 3000);
+  }, []);
+
+  const loadAll = useCallback(async () => {
+    try {
+      const [repData, riskData] = await Promise.all([
+        DataService.fetchReports(),
+        DataService.fetchRiskLayers()
+      ]);
+      setReports(repData);
+      setRiskLayers(riskData);
+    } catch (err) {
+      showToast(`Gagal memuat data: ${err.message}`, 'error');
+    }
+  }, [showToast]);
+
+  const loadWeather = useCallback(async () => {
+    const data = await fetchLiveWeatherAndAlerts();
+    setWeather(data);
+  }, []);
+
+  useEffect(() => {
+    loadAll();
+    loadWeather();
+    const unsub = DataService.subscribeRealtime(() => {
+      loadAll();
+    });
+    return () => unsub();
+  }, [loadAll, loadWeather]);
+
+  const filteredReports = useMemo(() => {
+    const sorted = [...reports].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    if (activeFilter === 'all') return sorted;
+    if (activeFilter === 'receded') return sorted.filter((r) => r.status === 'receded');
+    return sorted.filter((r) => r.status === 'active' && r.severity === activeFilter);
+  }, [reports, activeFilter]);
+
+  const selectedReport = useMemo(
+    () => reports.find((r) => r.id === selectedReportId) || null,
+    [reports, selectedReportId]
+  );
+
+  const activeCount = useMemo(() => reports.filter((r) => r.status === 'active').length, [reports]);
+  const verifiedCount = useMemo(() => reports.filter((r) => r.is_verified).length, [reports]);
+  const weatherAlert = getWeatherAlertStatus(weather.todayMm);
+
+  const handleSelectReport = useCallback((id, shouldFly = true) => {
+    setSelectedReportId(id);
+    setSidebarOpenMobile(false);
+    if (shouldFly) {
+      const rep = reports.find((r) => r.id === id);
+      if (rep) setFlyTarget({ lat: rep.latitude, lng: rep.longitude, zoom: 15, ts: Date.now() });
+    }
+  }, [reports]);
+
+  const handleVote = async (voteType) => {
+    if (!selectedReport) return;
+    if (votes[selectedReport.id]) {
+      showToast('Anda sudah memberikan suara untuk laporan ini.', 'warning');
+      return;
+    }
+    try {
+      const { updated, autoReceded } = await DataService.voteReport(selectedReport, voteType);
+      const nextVotes = { ...votes, [selectedReport.id]: voteType };
+      setVotes(nextVotes);
+      DataService.saveVotes(nextVotes);
+      setReports((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      showToast(
+        autoReceded
+          ? 'Status lokasi otomatis berubah menjadi Sudah Surut!'
+          : 'Terima kasih! Validasi warga berhasil disimpan.',
+        'success'
+      );
+    } catch (err) {
+      showToast(`Gagal menyimpan suara: ${err.message}`, 'error');
+    }
+  };
+
+  const handleSubmitReport = async (form) => {
+    try {
+      let photoUrl = form.photoDataUrl || '';
+      if (isSupabaseConfigured && form.photoBlob) {
+        photoUrl = await DataService.uploadPhoto(form.photoBlob);
+      }
+      const created = await DataService.createReport(
+        {
+          location_name: form.location_name,
+          latitude: form.latitude,
+          longitude: form.longitude,
+          severity: form.severity,
+          water_depth_cm: form.water_depth_cm,
+          description: form.description,
+          photo_url: photoUrl
+        },
+        riskLayers
+      );
+      setReports((prev) => [created, ...prev]);
+      setActiveFilter('all');
+      setSelectedReportId(created.id);
+      setFlyTarget({ lat: created.latitude, lng: created.longitude, zoom: 15, ts: Date.now() });
+      showToast(
+        created.in_risk_zone
+          ? 'Laporan terkirim! Lokasi berada di Zona Rawan Banjir Historis.'
+          : 'Laporan banjir berhasil dikirim!',
+        'success'
+      );
+    } catch (err) {
+      showToast(`Gagal mengirim laporan: ${err.message}`, 'error');
+    }
+  };
+
+  const handleAdminLogin = async (e) => {
+    e.preventDefault();
+    setLoginError('');
+    try {
+      await DataService.signInAdmin(loginEmail, loginPassword);
+      setAdminLoggedIn(true);
+      setLoginModalOpen(false);
+      setShowAdminDashboard(true);
+      setLoginPassword('');
+      showToast('Berhasil masuk sebagai Admin / Petugas.', 'success');
+    } catch (err) {
+      setLoginError(err.message);
+    }
+  };
+
+  return (
+    <div className="relative w-full h-screen overflow-hidden">
+      <FloodMap
+        reports={filteredReports}
+        riskLayers={riskLayers}
+        layerVisibility={layerVisibility}
+        basemap={basemap}
+        selectedReportId={selectedReportId}
+        flyTarget={flyTarget}
+        isPickMode={isPickMode}
+        onSelectReport={handleSelectReport}
+        onMapPick={(lat, lng) => {
+          setPickedCoords({ lat, lng });
+          setIsPickMode(false);
+          setReportModalOpen(true);
+          showToast(`Titik dipilih: ${lat}, ${lng}`, 'success');
+        }}
+      />
+
+      {/* Map Pick Mode Banner */}
+      {isPickMode && (
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 bg-blue-600 text-white px-4 py-2.5 rounded-full shadow-xl flex items-center gap-3">
+          <Crosshair className="w-4 h-4 animate-pulse" />
+          <span className="text-xs sm:text-sm font-medium">Klik lokasi banjir di peta</span>
+          <button type="button" onClick={() => { setIsPickMode(false); setReportModalOpen(true); }} className="bg-white/20 px-2.5 py-1 rounded-full text-xs font-bold">
+            Batal
+          </button>
+        </div>
+      )}
+
+      {/* Floating Header */}
+      <header className="fixed top-3 left-3 right-3 z-30 pointer-events-none">
+        <div className="pointer-events-auto bg-white/95 backdrop-blur-md border border-slate-200/80 shadow-lg rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5">
+            <button type="button" onClick={() => setSidebarOpenMobile((o) => !o)} className="lg:hidden p-2 rounded-xl bg-slate-100 text-slate-700">
+              <PanelLeft className="w-4 h-4" />
+            </button>
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-cyan-500 flex items-center justify-center text-white shadow-sm">
+              <Waves className="w-5 h-5" />
+            </div>
+            <div>
+              <h1 className="text-sm sm:text-base font-bold text-slate-900 leading-tight">Pantau Banjir &amp; Risiko Wilayah</h1>
+              <p className="text-[11px] text-slate-500">
+                Kota Palembang • {isSupabaseConfigured ? 'Live Supabase' : 'Mode Lokal'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 overflow-x-auto py-0.5">
+            {[
+              { id: 'all', label: 'Semua' },
+              { id: 'high', label: 'Tinggi', dot: 'bg-red-500' },
+              { id: 'medium', label: 'Sedang', dot: 'bg-orange-500' },
+              { id: 'low', label: 'Rendah', dot: 'bg-amber-400' },
+              { id: 'receded', label: 'Sudah Surut', dot: 'bg-slate-400' }
+            ].map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setActiveFilter(f.id)}
+                className={`px-2.5 py-1.5 rounded-lg text-xs whitespace-nowrap flex items-center gap-1 transition ${
+                  activeFilter === f.id ? 'bg-slate-900 text-white font-semibold' : 'bg-slate-100 text-slate-700 hover:bg-slate-200 font-medium'
+                }`}
+              >
+                {f.dot && <span className={`w-2 h-2 rounded-full ${f.dot}`} />}
+                {f.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="hidden md:flex items-center gap-2">
+            <div className="flex items-center gap-1.5 bg-red-50 border border-red-100 px-2.5 py-1.5 rounded-xl">
+              <MapPin className="w-3.5 h-3.5 text-red-600" />
+              <span className="text-[11px] text-slate-500">Titik Aktif</span>
+              <span className="text-xs font-bold text-red-700">{activeCount}</span>
+            </div>
+            <div className="flex items-center gap-1.5 bg-emerald-50 border border-emerald-100 px-2.5 py-1.5 rounded-xl">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+              <span className="text-[11px] text-slate-500">Terverifikasi</span>
+              <span className="text-xs font-bold text-emerald-700">{verifiedCount}</span>
+            </div>
+            <div className={`flex items-center gap-1.5 border px-2.5 py-1.5 rounded-xl ${weatherAlert.headerBox}`}>
+              <CloudRain className="w-3.5 h-3.5 text-blue-600" />
+              <span className={`text-xs font-bold ${weatherAlert.headerText}`}>{weatherAlert.shortLabel}</span>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* Collapsible Left Sidebar */}
+      <aside
+        className={`fixed top-[84px] left-3 bottom-[232px] w-[320px] max-w-[calc(100vw-24px)] z-20 transition-transform duration-300 flex flex-col ${
+          sidebarOpenMobile ? 'translate-x-0' : '-translate-x-[350px]'
+        } ${sidebarCollapsedDesktop ? 'lg:-translate-x-[332px]' : 'lg:translate-x-0'}`}
+      >
+        <div className="relative h-full bg-white/95 backdrop-blur-md border border-slate-200/80 shadow-xl rounded-2xl flex flex-col overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+            <div>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">Laporan Banjir Terbaru</h2>
+              <p className="text-[11px] text-slate-500 mt-0.5">Menampilkan {filteredReports.length} dari {reports.length} titik</p>
+            </div>
+            <button type="button" onClick={() => setSidebarOpenMobile(false)} className="lg:hidden p-1.5 rounded-lg text-slate-500">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto custom-scrollbar p-2.5 space-y-2">
+            {filteredReports.length === 0 ? (
+              <div className="text-center py-10 px-4">
+                <p className="text-xs font-semibold text-slate-600">
+                  {isSupabaseConfigured ? 'Belum ada laporan banjir aktif saat ini.' : 'Tidak ada laporan pada filter ini.'}
+                </p>
+                <p className="text-[11px] text-slate-400 mt-1">Klik "Lapor Banjir" untuk melaporkan genangan di sekitar Anda.</p>
+              </div>
+            ) : (
+              filteredReports.map((rep) => {
+                const meta = getSeverityMeta(rep.severity, rep.status);
+                const selected = rep.id === selectedReportId;
+                return (
+                  <button
+                    key={rep.id}
+                    type="button"
+                    onClick={() => handleSelectReport(rep.id, true)}
+                    className={`w-full text-left p-3 rounded-xl border transition ${
+                      selected ? 'border-blue-500 bg-blue-50/50 ring-1 ring-blue-500/30' : 'border-slate-200/80 bg-white hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${meta.dotClass}`} />
+                        <span className="text-xs font-bold text-slate-900 truncate">{rep.location_name}</span>
+                      </div>
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${meta.badgeClass}`}>{rep.water_depth_cm} cm</span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 line-clamp-2 mt-1.5">{rep.description}</p>
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          <div className="p-3 border-t border-slate-100 bg-slate-50/90">
+            <button
+              type="button"
+              onClick={() => (adminLoggedIn ? setShowAdminDashboard(true) : setLoginModalOpen(true))}
+              className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
+            >
+              <Shield className="w-4 h-4" />
+              <span>{adminLoggedIn ? 'Buka Dashboard Admin' : 'Login Admin / Petugas'}</span>
+            </button>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setSidebarCollapsedDesktop((c) => !c)}
+          className="hidden lg:flex items-center justify-center absolute -right-7 top-6 w-7 h-12 bg-white/95 border border-l-0 border-slate-200 rounded-r-xl shadow-md text-slate-600"
+        >
+          {sidebarCollapsedDesktop ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+        </button>
+      </aside>
+
+      {/* Layer Control (Bottom Left) */}
+      <section className="fixed bottom-3 left-3 z-20 w-[300px] max-w-[calc(100vw-160px)] bg-white/95 backdrop-blur-md border border-slate-200/80 shadow-lg rounded-2xl overflow-hidden">
+        <button type="button" onClick={() => setLayersCollapsed((c) => !c)} className="w-full px-3.5 py-2.5 flex items-center justify-between bg-slate-50/80 text-xs font-bold text-slate-800">
+          <span className="flex items-center gap-2"><Layers className="w-4 h-4 text-blue-600" />Kontrol Layer Peta</span>
+          <ChevronDown className={`w-4 h-4 text-slate-500 transition-transform ${layersCollapsed ? 'rotate-180' : ''}`} />
+        </button>
+        {!layersCollapsed && (
+          <div className="px-3.5 py-2.5 space-y-2 border-t border-slate-100 text-xs">
+            {[
+              { key: 'reports', label: 'Titik Laporan Banjir Warga', dot: 'bg-red-500 rounded-full' },
+              { key: 'risk', label: 'Zona Rawan Banjir Historis', dot: 'bg-orange-400 rounded-sm' },
+              { key: 'facilities', label: 'Faskes & Posko Evakuasi', dot: 'bg-emerald-600 rounded-sm' },
+              { key: 'rivers', label: 'Jaringan Sungai & Kanal Utama', dot: 'bg-sky-500 h-1 rounded-full' }
+            ].map((item) => (
+              <label key={item.key} className="flex items-center justify-between cursor-pointer gap-2">
+                <span className="flex items-center gap-2 text-slate-700 font-medium">
+                  <span className={`w-2.5 h-2.5 shrink-0 ${item.dot}`} />
+                  {item.label}
+                </span>
+                <input
+                  type="checkbox"
+                  checked={layerVisibility[item.key]}
+                  onChange={(e) => setLayerVisibility((prev) => ({ ...prev, [item.key]: e.target.checked }))}
+                  className="w-4 h-4 accent-blue-600"
+                />
+              </label>
+            ))}
+            <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between">
+              <span className="text-[11px] text-slate-500">Peta Dasar:</span>
+              <div className="flex gap-1">
+                {[
+                  { id: 'osm', label: 'OSM' },
+                  { id: 'topo', label: 'Topo' },
+                  { id: 'satellite', label: 'Satelit' }
+                ].map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => setBasemap(b.id)}
+                    className={`px-2 py-1 rounded-md text-[10px] font-semibold ${basemap === b.id ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}`}
+                  >
+                    {b.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+
+      <WeatherWidget weather={weather} onRefresh={() => { loadWeather(); showToast('Data cuaca diperbarui.', 'info'); }} />
+
+      <ReportDetailCard
+        report={selectedReport}
+        currentRainMm={weather.currentMm}
+        userVote={selectedReport ? votes[selectedReport.id] : null}
+        onClose={() => setSelectedReportId(null)}
+        onVote={handleVote}
+      />
+
+      {/* Primary Lapor Banjir CTA */}
+      <button
+        type="button"
+        onClick={() => setReportModalOpen(true)}
+        className="fixed bottom-4 right-4 z-30 flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm px-5 py-3.5 rounded-full shadow-xl"
+      >
+        <PlusCircle className="w-5 h-5" />
+        <span>Lapor Banjir</span>
+      </button>
+
+      <ReportFormModal
+        isOpen={reportModalOpen}
+        pickedCoords={pickedCoords}
+        riskLayers={riskLayers}
+        onClose={() => setReportModalOpen(false)}
+        onStartPickOnMap={() => { setReportModalOpen(false); setIsPickMode(true); }}
+        onSubmitReport={handleSubmitReport}
+        onToast={showToast}
+      />
+
+      {/* Login Admin Modal */}
+      {loginModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm border border-slate-200 overflow-hidden">
+            <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
+              <h2 className="text-sm font-bold">Login Admin / Petugas</h2>
+              <button type="button" onClick={() => setLoginModalOpen(false)}><X className="w-4 h-4" /></button>
+            </div>
+            <form onSubmit={handleAdminLogin} className="p-5 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Email Admin</label>
+                <input type="email" required value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Password / PIN *</label>
+                <input type="password" required value={loginPassword} onChange={(e) => setLoginPassword(e.target.value)} placeholder="Masukkan password..." className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs" />
+                {!isSupabaseConfigured && (
+                  <p className="text-[11px] text-slate-400 mt-1">PIN simulasi lokal: <code>admin123</code></p>
+                )}
+              </div>
+              {loginError && <p className="text-xs font-semibold text-red-600 bg-red-50 px-3 py-2 rounded-xl">{loginError}</p>}
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setLoginModalOpen(false)} className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600">Batal</button>
+                <button type="submit" className="px-5 py-2 rounded-xl text-xs font-bold bg-slate-900 text-white">Masuk</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {showAdminDashboard && (
+        <AdminDashboard
+          reports={reports}
+          riskLayers={riskLayers}
+          weather={weather}
+          onBack={() => setShowAdminDashboard(false)}
+          onLogout={async () => {
+            await DataService.signOutAdmin();
+            setAdminLoggedIn(false);
+            setShowAdminDashboard(false);
+            showToast('Keluar dari sesi Admin.', 'info');
+          }}
+          onToggleVerify={async (rep) => {
+            const updated = await DataService.updateReport(rep.id, { is_verified: !rep.is_verified });
+            setReports((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+            showToast(updated.is_verified ? 'Laporan diverifikasi.' : 'Verifikasi dibatalkan.', 'success');
+          }}
+          onChangeStatus={async (id, val) => {
+            const patch = val === 'receded' ? { status: 'receded' } : { status: 'active', severity: val };
+            const updated = await DataService.updateReport(id, patch);
+            setReports((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+            showToast('Status laporan diperbarui.', 'success');
+          }}
+          onDeleteReport={async (rep) => {
+            await DataService.deleteReport(rep.id);
+            setReports((prev) => prev.filter((r) => r.id !== rep.id));
+            if (selectedReportId === rep.id) setSelectedReportId(null);
+            showToast('Laporan dihapus.', 'info');
+          }}
+          onUploadGeoJSON={async (layer) => {
+            const created = await DataService.addRiskLayer(layer);
+            setRiskLayers((prev) => [created, ...prev]);
+            showToast(`Layer "${created.layer_name}" ditambahkan!`, 'success');
+          }}
+          onToggleRiskLayer={async (lyr) => {
+            const updated = await DataService.toggleRiskLayer(lyr);
+            setRiskLayers((prev) => prev.map((l) => (l.id === updated.id ? updated : l)));
+          }}
+          onDeleteRiskLayer={async (id) => {
+            await DataService.deleteRiskLayer(id);
+            setRiskLayers((prev) => prev.filter((l) => l.id !== id));
+            showToast('Layer risiko dihapus.', 'info');
+          }}
+          onResetLocal={() => {
+            DataService.resetLocalSimulation();
+            setVotes({});
+            loadAll();
+            showToast('Data simulasi lokal dikembalikan.', 'success');
+          }}
+          onToast={showToast}
+        />
+      )}
+
+      {/* Toast */}
+      {toast && (
+        <div
+          className={`fixed top-20 right-4 z-50 px-4 py-2.5 rounded-xl shadow-lg text-xs font-semibold text-white ${
+            toast.type === 'success' ? 'bg-emerald-600' : toast.type === 'error' ? 'bg-red-600' : toast.type === 'warning' ? 'bg-amber-500 text-slate-900' : 'bg-slate-900'
+          }`}
+        >
+          {toast.message}
+        </div>
+      )}
+    </div>
+  );
+}
