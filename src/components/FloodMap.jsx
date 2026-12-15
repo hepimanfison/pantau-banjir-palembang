@@ -23,6 +23,7 @@ export default function FloodMap({
   selectedReportId,
   flyTarget,
   isPickMode,
+  userLocation,
   simDuration,
   simIntensity,
   musiHighTide,
@@ -69,7 +70,8 @@ export default function FloodMap({
       rivers: L.layerGroup(),
       facilities: L.layerGroup(),
       hotspots: L.layerGroup().addTo(map),
-      reports: L.layerGroup().addTo(map)
+      reports: L.layerGroup().addTo(map),
+      userRadius: L.layerGroup().addTo(map)
     };
 
     L.geoJSON(RIVERS_GEOJSON, {
@@ -216,6 +218,34 @@ export default function FloodMap({
       marker.addTo(grp);
     });
   }, [reports, selectedReportId, onSelectReport]);
+
+  // Render User Position & 2 km Proximity Radius
+  useEffect(() => {
+    const grp = groupsRef.current.userRadius;
+    if (!grp) return;
+    grp.clearLayers();
+    if (!userLocation) return;
+
+    const { lat, lng } = userLocation;
+    L.circle([lat, lng], {
+      radius: 2000,
+      color: '#2563eb',
+      fillColor: '#3b82f6',
+      fillOpacity: 0.08,
+      weight: 2,
+      dashArray: '6 6'
+    }).addTo(grp);
+
+    const userIcon = L.divIcon({
+      className: '',
+      html: `<div style="position:relative;width:20px;height:20px;display:flex;align-items:center;justify-content:center;"><span class="flood-pulse" style="background:#2563eb;"></span><span style="width:14px;height:14px;border-radius:9999px;background:#2563eb;border:2.5px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.3);"></span></div>`,
+      iconSize: [20, 20],
+      iconAnchor: [10, 10]
+    });
+    L.marker([lat, lng], { icon: userIcon })
+      .bindPopup('<div style="font-size:12px;font-weight:700;color:#1d4ed8;">Posisi Anda (Radius Pantau 2 km)</div>')
+      .addTo(grp);
+  }, [userLocation]);
 
   useEffect(() => {
     if (mapRef.current && flyTarget) {

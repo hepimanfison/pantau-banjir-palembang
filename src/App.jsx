@@ -9,6 +9,7 @@ import ReportDetailCard from './components/ReportDetailCard';
 import ReportFormModal from './components/ReportFormModal';
 import AdminDashboard from './components/AdminDashboard';
 import RainSimulatorPanel from './components/RainSimulatorPanel';
+import ProximityRiskCard from './components/ProximityRiskCard';
 import { DataService } from './lib/dataService';
 import { isSupabaseConfigured } from './lib/supabase';
 import { fetchLiveWeatherAndAlerts, buildFallbackWeather, getWeatherAlertStatus } from './lib/weather';
@@ -40,7 +41,9 @@ export default function App() {
 
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [isPickMode, setIsPickMode] = useState(false);
+  const [pickPurpose, setPickPurpose] = useState('report'); // 'report' | 'proximity'
   const [pickedCoords, setPickedCoords] = useState(null);
+  const [userLocation, setUserLocation] = useState(null);
 
   const [adminLoggedIn, setAdminLoggedIn] = useState(false);
   const [showAdminDashboard, setShowAdminDashboard] = useState(false);
@@ -195,6 +198,33 @@ export default function App() {
     }
   };
 
+  const handleCheckMyLocation = () => {
+    if (!navigator.geolocation) {
+      setPickPurpose('proximity');
+      setIsPickMode(true);
+      showToast('Browser tidak mendukung GPS. Klik titik di peta Palembang untuk cek radius banjir.', 'warning');
+      return;
+    }
+    showToast('Mengambil posisi GPS Anda...', 'info');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        setSelectedReportId(null);
+        setUserLocation({ lat, lng, isSimulated: false });
+        setFlyTarget({ lat, lng, zoom: 14, ts: Date.now() });
+        showToast('Lokasi ditemukan! Menampilkan potensi banjir radius 2 km.', 'success');
+      },
+      () => {
+        // Fallback jika izin GPS ditolak atau testing dari luar Palembang
+        setPickPurpose('proximity');
+        setIsPickMode(true);
+        showToast('Izin GPS dibatasi. Klik di mana saja pada peta Palembang untuk cek radius 2 km.', 'warning');
+      },
+      { timeout: 6000 }
+    );
+  };
+
   return (
     <div className="relative w-full h-screen overflow-hidden">
       <FloodMap
@@ -205,15 +235,22 @@ export default function App() {
         selectedReportId={selectedReportId}
         flyTarget={flyTarget}
         isPickMode={isPickMode}
+        userLocation={userLocation}
         simDuration={simDuration}
         simIntensity={simIntensity}
         musiHighTide={musiHighTide}
         onSelectReport={handleSelectReport}
         onMapPick={(lat, lng) => {
-          setPickedCoords({ lat, lng });
           setIsPickMode(false);
-          setReportModalOpen(true);
-          showToast(`Titik dipilih: ${lat}, ${lng}`, 'success');
+          if (pickPurpose === 'proximity') {
+            setUserLocation({ lat, lng, isSimulated: true });
+            setFlyTarget({ lat, lng, zoom: 14, ts: Date.now() });
+            showToast(`Menampilkan radar banjir 2 km sekitar titik pilihan.`, 'success');
+          } else {
+            setPickedCoords({ lat, lng });
+            setReportModalOpen(true);
+            showToast(`Titik dipilih: ${lat}, ${lng}`, 'success');
+          }
         }}
       />
 
@@ -222,7 +259,7 @@ export default function App() {
         <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 bg-blue-600 text-white px-4 py-2.5 rounded-full shadow-xl flex items-center gap-3">
           <Crosshair className="w-4 h-4 animate-pulse" />
           <span className="text-xs sm:text-sm font-medium">Klik lokasi banjir di peta</span>
-          <button type="button" onClick={() => { setIsPickMode(false); setReportModalOpen(true); }} className="bg-white/20 px-2.5 py-1 rounded-full text-xs font-bold">
+          <button type="button" onClick={() => { setIsPickMode(false); if (pickPurpose === 'report') setReportModalOpen(true); }} className="bg-white/20 px-2.5 py-1 rounded-full text-xs font-bold">
             Batal
           </button>
         </div>
@@ -479,22 +516,51 @@ export default function App() {
         onVote={handleVote}
       />
 
-      {/* Primary Lapor Banjir CTA */}
-      <button
-        type="button"
-        onClick={() => setReportModalOpen(true)}
-        className="fixed bottom-4 right-4 z-30 flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm px-5 py-3.5 rounded-full shadow-xl"
-      >
-        <PlusCircle className="w-5 h-5" />
-        <span>Lapor Banjir</span>
-      </button>
+      {!selectedReport && (
+        <ProximityRiskCard
+          userLocation={userLocation}
+          reports={reports}
+          riskLayers={riskLayers}
+          simDuration={simDuration}
+          simIntensity={simIntensity}
+          musiHighTide={musiHighTide}
+          onPickTestLocation={() => {
+            setPickPurpose('proximity');
+            setIsPickMode(true);
+          }}
+          onFlyTo={(lat, lng) => setFlyTarget({ lat, lng, zoom: 15, ts: Date.now() })}
+          onClose={() => setUserLocation(null)}
+          onToast={showToast}
+        />
+      )}
+
+      {/* Bottom Right Action Buttons: Cek Sekitar Saya + Lapor Banjir */}
+      <div className="fixed bottom-4 right-4 z-30 flex items-center gap-2">
+        <button
+          type="button"
+          onClick={handleCheckMyLocation}
+          className="flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 font-bold text-xs sm:text-sm px-4 py-3.5 rounded-full shadow-lg transition"
+          title="Cek potensi banjir di sekitar lokasi Anda"
+        >
+          <Navigation className="w-4 h-4 text-blue-600" />
+          <span>Cek Sekitar Saya</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setReportModalOpen(true)}
+          className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm px-5 py-3.5 rounded-full shadow-xl transition"
+        >
+          <PlusCircle className="w-5 h-5" />
+          <span>Lapor Banjir</span>
+        </button>
+      </div>
 
       <ReportFormModal
         isOpen={reportModalOpen}
         pickedCoords={pickedCoords}
         riskLayers={riskLayers}
         onClose={() => setReportModalOpen(false)}
-        onStartPickOnMap={() => { setReportModalOpen(false); setIsPickMode(true); }}
+        onStartPickOnMap={() => { setPickPurpose('report'); setReportModalOpen(false); setIsPickMode(true); }}
         onSubmitReport={handleSubmitReport}
         onToast={showToast}
       />

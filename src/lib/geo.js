@@ -15,6 +15,7 @@ export const RISK_STYLE_MAP = {
 export const HISTORICAL_HOTSPOTS = [
   {
     id: 'hs-simpang-polda',
+    estDepthCm: '40–60 cm',
     name: 'Simpang Polda – Jl. Demang Lebar Daun (UIGM)',
     subDas: 'Sub-DAS Bendung',
     lat: -2.9652,
@@ -26,6 +27,7 @@ export const HISTORICAL_HOTSPOTS = [
   },
   {
     id: 'hs-basuki-rahmat',
+    estDepthCm: '50–80 cm',
     name: 'Jl. Basuki Rahmat (Bank Sinarmas / Simpang Patal)',
     subDas: 'Sub-DAS Bendung',
     lat: -2.9605,
@@ -37,6 +39,7 @@ export const HISTORICAL_HOTSPOTS = [
   },
   {
     id: 'hs-mayor-ruslan',
+    estDepthCm: '35–55 cm',
     name: 'Jl. Mayor Ruslan (Kolam IBA) – Bay Salim',
     subDas: 'Sub-DAS Bendung',
     lat: -2.9665,
@@ -48,6 +51,7 @@ export const HISTORICAL_HOTSPOTS = [
   },
   {
     id: 'hs-sekip',
+    estDepthCm: '45–70 cm',
     name: 'Kawasan Sekip & Jl. Amphibi',
     subDas: 'Sub-DAS Bendung',
     lat: -2.9590,
@@ -59,6 +63,7 @@ export const HISTORICAL_HOTSPOTS = [
   },
   {
     id: 'hs-siti-khodijah',
+    estDepthCm: '40–65 cm',
     name: 'Jl. Demang Lebar Daun (RS Islam Siti Khodijah)',
     subDas: 'Sub-DAS Lambidaro',
     lat: -2.9765,
@@ -70,6 +75,7 @@ export const HISTORICAL_HOTSPOTS = [
   },
   {
     id: 'hs-rivai-angkatan45',
+    estDepthCm: '30–50 cm',
     name: 'Jl. Kapten A. Rivai (Simpang 5) – Angkatan 45',
     subDas: 'Sub-DAS Sekanak',
     lat: -2.9795,
@@ -81,6 +87,7 @@ export const HISTORICAL_HOTSPOTS = [
   },
   {
     id: 'hs-kambang-iwak',
+    estDepthCm: '25–45 cm',
     name: 'Kawasan Kambang Iwak Besak (Jl. Tasik)',
     subDas: 'Sub-DAS Sekanak',
     lat: -2.9903,
@@ -92,6 +99,7 @@ export const HISTORICAL_HOTSPOTS = [
   },
   {
     id: 'hs-burlian-palimo',
+    estDepthCm: '40–65 cm',
     name: 'Jl. Kol. H. Burlian (Palimo – KM 5)',
     subDas: 'Sub-DAS Lambidaro',
     lat: -2.9485,
@@ -103,6 +111,7 @@ export const HISTORICAL_HOTSPOTS = [
   },
   {
     id: 'hs-asrama-haji',
+    estDepthCm: '35–55 cm',
     name: 'Kawasan Asrama Haji (Jl. Letjen Harun Sohar)',
     subDas: 'Sub-DAS Lambidaro / Talang Jambe',
     lat: -2.9196,
@@ -114,6 +123,7 @@ export const HISTORICAL_HOTSPOTS = [
   },
   {
     id: 'hs-ra-rozak',
+    estDepthCm: '30–50 cm',
     name: 'Jl. R.A. Rozak (Kumbang & Sekitarnya)',
     subDas: 'Sub-DAS Buah',
     lat: -2.9686,
@@ -125,6 +135,7 @@ export const HISTORICAL_HOTSPOTS = [
   },
   {
     id: 'hs-parameswara',
+    estDepthCm: '30–50 cm',
     name: 'Jl. Demang Lebar Daun (Simpang Parameswara)',
     subDas: 'Sub-DAS Lambidaro',
     lat: -2.9926,
@@ -366,4 +377,23 @@ export function getSeverityMeta(severity, status) {
     return { label: 'Sedang', hex: '#f97316', badgeClass: 'bg-orange-500 text-white', dotClass: 'bg-orange-500' };
   }
   return { label: 'Rendah', hex: '#eab308', badgeClass: 'bg-amber-400 text-slate-900', dotClass: 'bg-amber-400' };
+}
+
+/**
+ * Menghitung jarak garis lurus (km) antara dua koordinat GPS (Haversine)
+ */
+export function haversineKm(lat1, lng1, lat2, lng2) {
+  const R = 6371;
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export function formatDistanceId(km) {
+  if (km < 1) return `${Math.round(km * 1000)} m`;
+  return `${km.toFixed(1)} km`;
 }
