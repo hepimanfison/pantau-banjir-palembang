@@ -9,6 +9,10 @@ export default defineConfig(({ command, mode }) => {
         'Isi di Cloudflare Pages > Settings > Environment variables, lalu deploy ulang.'
     );
   }
+  // Secret key Turnstile (35 karakter) lebih panjang dari site key (24). Jangan sampai ikut terbit.
+  if (command === 'build' && (env.VITE_TURNSTILE_SITE_KEY || '').trim().length > 30) {
+    throw new Error('VITE_TURNSTILE_SITE_KEY tampaknya berisi SECRET key. Tukar dengan site key, lalu deploy ulang.');
+  }
   return {
     plugins: [react()],
     build: { outDir: 'dist', sourcemap: false }
