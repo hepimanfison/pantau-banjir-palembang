@@ -342,23 +342,18 @@ export const SITAJIR_CCTV_URL = 'https://sdakotapalembang.higertech.com/Home/Tab
 /**
  * Tingkat kepercayaan laporan sesuai B1:
  * - Ditinjau pengelola (is_verified)
- * - Beberapa warga melaporkan (3+ laporan dalam radius 200 m & 60 menit)
+ * - Beberapa warga melaporkan (2+ pendukung: laporan dalam 200 m & 60 menit, atau konfirmasi masih banjir)
+ * - Didukung 1 warga lain
  * - Belum diverifikasi
  */
-export function getReportTrustLabel(report, allReports = []) {
+export function getReportTrustLabel(report) {
   if (!report) return { label: 'Belum diverifikasi', badgeClass: 'bg-slate-600 text-white' };
   if (report.is_verified) {
     return { label: 'Ditinjau pengelola', badgeClass: 'bg-emerald-600 text-white' };
   }
-  const repTime = new Date(report.created_at).getTime();
-  const nearbyCluster = allReports.filter((other) => {
-    if (!other) return false;
-    const dtMin = Math.abs(new Date(other.created_at).getTime() - repTime) / 60000;
-    if (dtMin > 60) return false;
-    return haversineKm(report.latitude, report.longitude, other.latitude, other.longitude) <= 0.2;
-  });
-  if (nearbyCluster.length >= 3) {
-    return { label: 'Beberapa warga melaporkan', badgeClass: 'bg-blue-600 text-white' };
-  }
+  // Dihitung server dari perangkat DAN jaringan berbeda, jadi tidak bisa dinaikkan sendiri oleh pelapor
+  const pendukung = Number(report.pendukung) || 0;
+  if (pendukung >= 2) return { label: 'Beberapa warga melaporkan', badgeClass: 'bg-blue-600 text-white' };
+  if (pendukung === 1) return { label: 'Didukung 1 warga lain', badgeClass: 'bg-sky-600 text-white' };
   return { label: 'Belum diverifikasi', badgeClass: 'bg-slate-600 text-white' };
 }

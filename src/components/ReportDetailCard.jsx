@@ -21,12 +21,12 @@ import {
   buildWhatsAppShareUrl
 } from '../lib/geo';
 
-export default function ReportDetailCard({ report, allReports = [], currentRainMm, userVote, onClose, onVote, onFlag }) {
+export default function ReportDetailCard({ report, currentRainMm, userVote, onClose, onVote, onFlag }) {
   if (!report) return null;
   const [turnstileToken, setTurnstileToken] = useState('');
   const [tsResetKey, setTsResetKey] = useState(0);
   const meta = getSeverityMeta(report.severity, report.status);
-  const trust = getReportTrustLabel(report, allReports);
+  const trust = getReportTrustLabel(report);
   const passability = getVehiclePassability(report.water_depth_cm, report.status);
   const titikDekat = titikRawanTerdekat(report.latitude, report.longitude);
   const mapsUrl = getGoogleMapsUrl(report.latitude, report.longitude);

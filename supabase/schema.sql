@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS public.flood_reports (
   still_flooded_count INTEGER DEFAULT 1 NOT NULL,
   receded_count INTEGER DEFAULT 0 NOT NULL,
   in_risk_zone BOOLEAN DEFAULT false NOT NULL,
+  pendukung INTEGER DEFAULT 0 NOT NULL,
   reporter_hash TEXT,
   ip_hash TEXT
 );
@@ -70,6 +71,15 @@ CREATE TABLE IF NOT EXISTS public.admin_audit_logs (
   target_table TEXT NOT NULL,
   target_id TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.admin_telegram_links (
+  user_id UUID PRIMARY KEY,
+  chat_id BIGINT UNIQUE,
+  first_name TEXT,
+  code_hash TEXT,
+  code_expires_at TIMESTAMPTZ,
+  linked_at TIMESTAMPTZ
 );
 
 CREATE TABLE IF NOT EXISTS public.telegram_subscriptions (
@@ -140,6 +150,7 @@ ALTER TABLE public.risk_layers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.flood_report_votes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.report_flags ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.admin_audit_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.admin_telegram_links ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.telegram_subscriptions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.telegram_pending_setup ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.bmkg_alert_cache ENABLE ROW LEVEL SECURITY;
@@ -150,6 +161,7 @@ ALTER TABLE public.uploaded_photos ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.flood_report_votes FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON public.report_flags FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON public.admin_audit_logs FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON public.admin_telegram_links FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON public.telegram_subscriptions FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON public.telegram_pending_setup FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON public.bmkg_alert_cache FROM PUBLIC, anon, authenticated;
@@ -160,7 +172,7 @@ REVOKE ALL ON public.flood_reports FROM PUBLIC, anon, authenticated;
 GRANT SELECT (
   id, created_at, expires_at, location_name, latitude, longitude,
   severity, water_depth_cm, depth_category, description, photo_url,
-  status, is_verified, still_flooded_count, receded_count, in_risk_zone
+  status, is_verified, still_flooded_count, receded_count, in_risk_zone, pendukung
 ) ON public.flood_reports TO anon, authenticated;
 GRANT UPDATE, DELETE ON public.flood_reports TO authenticated;
 
@@ -237,7 +249,7 @@ GRANT EXECUTE ON FUNCTION public.purge_old_identifiers() TO service_role;
 GRANT USAGE ON SCHEMA public TO service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON
   public.flood_reports, public.risk_layers, public.flood_report_votes, public.report_flags,
-  public.admin_audit_logs, public.telegram_subscriptions, public.telegram_pending_setup,
+  public.admin_audit_logs, public.admin_telegram_links, public.telegram_subscriptions, public.telegram_pending_setup,
   public.bmkg_alert_cache, public.rate_limit_events, public.uploaded_photos
 TO service_role;
 GRANT USAGE, SELECT ON SEQUENCE public.rate_limit_events_id_seq TO service_role;

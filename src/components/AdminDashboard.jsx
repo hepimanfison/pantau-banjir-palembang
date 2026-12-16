@@ -37,6 +37,9 @@ export default function AdminDashboard({
   const [auditLogs, setAuditLogs] = useState([]);
   const [hidden, setHidden] = useState([]);
   const [photos, setPhotos] = useState({});
+  const [telegram, setTelegram] = useState(null);
+  const [tautanTelegram, setTautanTelegram] = useState('');
+  const [sibukTelegram, setSibukTelegram] = useState(false);
 
   const loadModeration = async () => {
     try {
@@ -44,6 +47,7 @@ export default function AdminDashboard({
       setFlags(res.flags || []);
       setAuditLogs(res.auditLogs || []);
       setHidden(res.hidden || []);
+      setTelegram(res.telegram || null);
       setPhotos(Object.fromEntries((res.photos || []).map((p) => [p.report_id, p.url])));
     } catch (err) {
       onToast(err?.message || 'Gagal memuat antrean moderasi.', 'error');
@@ -53,6 +57,20 @@ export default function AdminDashboard({
   useEffect(() => {
     loadModeration();
   }, []);
+
+  const aturTelegram = async (action) => {
+    setSibukTelegram(true);
+    try {
+      const res = await DataService.aturTelegramPengelola(action);
+      setTautanTelegram(res.url || '');
+      if (action === 'telegram_unlink') onToast('Telegram pengelola diputus.', 'info');
+      await loadModeration();
+    } catch (err) {
+      onToast(err?.message || 'Gagal mengatur Telegram pengelola.', 'error');
+    } finally {
+      setSibukTelegram(false);
+    }
+  };
 
   // Jalankan tindakan, lalu muat ulang antrean & log supaya catatannya langsung terlihat
   const act = async (fn, ...args) => {
@@ -346,6 +364,40 @@ export default function AdminDashboard({
                 )}
               </tbody>
             </table>
+          </div>
+        </div>
+
+        {/* Tinjauan lewat Telegram */}
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-sm font-bold text-slate-900">Tinjau lewat Telegram</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {telegram?.terhubung
+                ? `Terhubung dengan akun ${telegram.nama || 'Telegram Anda'}. Laporan berfoto dan aduan warga dikirim ke sana dengan tombol keputusan.`
+                : tautanTelegram
+                  ? 'Buka tautan, tekan Start di Telegram, lalu kembali dan klik Cek status. Tautan berlaku 10 menit dan hanya sekali pakai.'
+                  : 'Terima laporan berfoto dan aduan warga di Telegram, lalu putuskan dengan satu ketukan.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {telegram?.terhubung ? (
+              <button type="button" disabled={sibukTelegram} onClick={() => aturTelegram('telegram_unlink')} className="px-3.5 py-2 min-h-[44px] rounded-xl border border-slate-300 text-xs font-bold text-slate-700 disabled:opacity-60">
+                Putuskan
+              </button>
+            ) : tautanTelegram ? (
+              <>
+                <a href={tautanTelegram} target="_blank" rel="noopener noreferrer" className="px-3.5 py-2 min-h-[44px] flex items-center rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold">
+                  Buka Telegram
+                </a>
+                <button type="button" onClick={loadModeration} className="px-3.5 py-2 min-h-[44px] rounded-xl border border-slate-300 text-xs font-bold text-slate-700">
+                  Cek status
+                </button>
+              </>
+            ) : (
+              <button type="button" disabled={sibukTelegram} onClick={() => aturTelegram('telegram_link')} className="px-3.5 py-2 min-h-[44px] rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold disabled:opacity-60">
+                {sibukTelegram ? 'Menyiapkan...' : 'Hubungkan Telegram'}
+              </button>
+            )}
           </div>
         </div>
 

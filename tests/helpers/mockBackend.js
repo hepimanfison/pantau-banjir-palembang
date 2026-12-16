@@ -21,9 +21,9 @@ export const ENV = {
 export function createBackend() {
   const db = {
     flood_reports: [], flood_report_votes: [], rate_limit_events: [], uploaded_photos: [],
-    report_flags: [], admin_audit_logs: [], telegram_subscriptions: [], telegram_pending_setup: []
+    report_flags: [], admin_audit_logs: [], telegram_subscriptions: [], telegram_pending_setup: [], admin_telegram_links: []
   };
-  const log = { telegram: [], gemini: [], deletedPhotos: [], rpc: [], api: [] };
+  const log = { metode: [], telegram: [], gemini: [], deletedPhotos: [], rpc: [], api: [] };
   const usedTokens = new Set();
   let n = 0;
   let ip = '203.0.113.1';
@@ -67,6 +67,11 @@ export function createBackend() {
       const conflict = url.searchParams.get('on_conflict')?.split(',') ||
         (table === 'telegram_pending_setup' ? ['telegram_chat_id'] : null);
       if (conflict) {
+        // Seperti PostgREST: kolom lama yang tidak dikirim tetap dipertahankan
+        rows.forEach((r, i) => {
+          const lama = db[table].find((o) => conflict.every((c) => o[c] === r[c]));
+          if (lama && table === 'admin_telegram_links') rows[i] = { ...lama, ...r };
+        });
         db[table] = db[table].filter((o) => !rows.some((r) => conflict.every((c) => o[c] === r[c])));
       }
       db[table].push(...rows);
@@ -92,8 +97,11 @@ export function createBackend() {
     }
     if (url.hostname === 'api.telegram.org') {
       const pesan = JSON.parse(opts.body);
-      if (!state.telegramOk(pesan)) return json({ ok: false }, 403);
+      const metode = url.pathname.split('/').pop();
+      if (metode === 'getMe') return json({ ok: true, result: { username: 'JingokBot' } });
+      if (!state.telegramOk(pesan, metode)) return json({ ok: false }, 403);
       log.telegram.push(pesan);
+      log.metode.push([metode, pesan]);
       return json({ ok: true });
     }
     if (url.hostname === 'generativelanguage.googleapis.com') {

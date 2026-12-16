@@ -1,3 +1,4 @@
+import { hubungkanPengelola, perbaruiPendukung, tanganiTombolPengelola } from '../../src/lib/moderasi.js';
 import { classifyBmkgAlertRegion } from '../../src/lib/bmkgRegion.js';
 import { ambilNilaiHujan, angkaMm, titikRawanDalamRadius, titikRawanTerdekat } from '../../src/lib/potensiBanjir.js';
 
@@ -344,6 +345,11 @@ export async function onRequestPost(context) {
       const firstName = cq.from?.first_name || 'Warga';
       const data = cq.data || '';
 
+      if (data.startsWith('adm:')) {
+        await tanganiTombolPengelola(env, supabaseRest, cq);
+        return new Response('OK');
+      }
+
       if (data.startsWith('rad_') && chatId) {
         const radiusKm = [1, 2, 5].includes(Number(data.slice(4))) ? Number(data.slice(4)) : 2;
         const pending = await supabaseRest(
@@ -445,8 +451,9 @@ export async function onRequestPost(context) {
         const locationName = geoName || `Lokasi Laporan Telegram (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
         const expiresAt = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString();
 
-        await supabaseRest(env, 'flood_reports', {
+        const baru = await supabaseRest(env, 'flood_reports?select=id', {
           method: 'POST',
+          prefer: 'return=representation',
           body: {
             location_name: locationName,
             latitude: lat,
@@ -466,6 +473,9 @@ export async function onRequestPost(context) {
             ip_hash: `tg:${reporterHash}`
           }
         });
+        if (baru?.[0]?.id) {
+          await perbaruiPendukung(env, supabaseRest, baru[0].id).catch((err) => console.error('Hitung pendukung gagal:', err?.message));
+        }
 
         await supabaseRest(env, `telegram_pending_setup?telegram_chat_id=eq.${chatId}`, {
           method: 'DELETE'
@@ -585,6 +595,19 @@ export async function onRequestPost(context) {
     // 3. Perintah /start (termasuk deep link dari dashboard)
     if (text.startsWith('/start')) {
       const param = text.split(/\s+/)[1] || '';
+      // Tautan dari panel pengelola; hanya berlaku di chat pribadi
+      if (param.startsWith('adm_')) {
+        const berhasil = msg.from?.id === chatId &&
+          (await hubungkanPengelola(env, supabaseRest, { kode: param.slice(4), chatId, firstName }));
+        await sendTelegram(botToken, 'sendMessage', {
+          chat_id: chatId,
+          text: berhasil
+            ? `🔐 ${firstName}, Telegram ini sekarang terhubung sebagai pengelola JingokBanyu.\n\nLaporan berfoto dan aduan warga akan dikirim ke sini dengan tombol keputusan. Pastikan HP Anda terkunci. Untuk memutus, buka panel pengelola di ${SITE_URL}.`
+            : 'Tautan ini sudah dipakai atau kedaluwarsa. Buka panel pengelola, lalu klik Hubungkan Telegram lagi.'
+        });
+        return new Response('OK');
+      }
+
       const parsed = parseDeepLinkStart(param);
 
       if (parsed) {

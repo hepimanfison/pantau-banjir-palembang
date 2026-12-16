@@ -10,6 +10,7 @@
  * - Foto hanya diterima melalui photo_file_name sah dari /api/upload-photo yang terverifikasi ada & belum dipakai
  */
 
+import { PUBLIC_REPORT_COLUMNS, kabarkanAduan, mintaTinjauanFoto, perbaruiPendukung } from '../../src/lib/moderasi.js';
 import { titikRawanTerdekat } from '../../src/lib/potensiBanjir.js';
 import {
   hmacSha256Hex,
@@ -23,12 +24,6 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Headers': 'Content-Type',
   'Content-Type': 'application/json; charset=utf-8'
 };
-
-const PUBLIC_REPORT_COLUMNS = [
-  'id', 'created_at', 'expires_at', 'location_name', 'latitude', 'longitude',
-  'severity', 'water_depth_cm', 'depth_category', 'description', 'photo_url',
-  'status', 'is_verified', 'still_flooded_count', 'receded_count', 'in_risk_zone'
-].join(',');
 
 const DEPTH_MAP = {
   mata_kaki: { depthCm: 10, severity: 'low' },
@@ -70,6 +65,23 @@ async function supabaseAdminRest(env, path, { method = 'GET', body, prefer } = {
     throw new Error(`Database error (${res.status}): ${text.slice(0, 200)}`);
   }
   return text ? JSON.parse(text) : null;
+}
+
+/** Pekerjaan sampingan: tidak menahan dan tidak menggagalkan jawaban ke warga. */
+async function diLatar(context, kerja) {
+  const aman = kerja().catch((err) => console.error('Pekerjaan latar gagal:', err?.message));
+  if (typeof context.waitUntil === 'function') context.waitUntil(aman);
+  else await aman;
+}
+
+async function segarkanPendukung(env, laporan) {
+  if (laporan.status !== 'active') return laporan;
+  try {
+    return { ...laporan, pendukung: await perbaruiPendukung(env, supabaseAdminRest, laporan.id) };
+  } catch (err) {
+    console.error('Hitung pendukung gagal:', err?.message);
+    return laporan;
+  }
 }
 
 export async function onRequest(context) {
@@ -238,7 +250,12 @@ export async function onRequest(context) {
         );
       }
 
-      return jsonResponse({ ok: true, data: createdReport, photoPendingReview: Boolean(photoFileName) }, 201);
+      const laporan = createdReport && (await segarkanPendukung(env, createdReport));
+      if (photoFileName && laporan) {
+        await diLatar(context, () => mintaTinjauanFoto(env, supabaseAdminRest, laporan, photoFileName));
+      }
+
+      return jsonResponse({ ok: true, data: laporan, photoPendingReview: Boolean(photoFileName) }, 201);
     }
 
     if (action === 'vote') {
@@ -327,7 +344,7 @@ export async function onRequest(context) {
 
       return jsonResponse({
         ok: true,
-        data: updated?.[0] || { ...report, ...patch },
+        data: await segarkanPendukung(env, updated?.[0] || { ...report, ...patch }),
         autoReceded: shouldRecede
       });
     }
@@ -339,6 +356,10 @@ export async function onRequest(context) {
         return jsonResponse({ ok: false, error: 'ID laporan kosong.' }, 400);
       }
 
+      const aduanLama = await supabaseAdminRest(
+        env,
+        `report_flags?report_id=eq.${encodeURIComponent(reportId)}&select=id&limit=1`
+      );
       await supabaseAdminRest(
         env,
         'report_flags?on_conflict=report_id,actor_hash',
@@ -352,6 +373,16 @@ export async function onRequest(context) {
           }
         }
       );
+
+      if (!aduanLama?.length) {
+        await diLatar(context, async () => {
+          const [laporan] = (await supabaseAdminRest(
+            env,
+            `flood_reports?id=eq.${encodeURIComponent(reportId)}&select=${PUBLIC_REPORT_COLUMNS}`
+          )) || [];
+          if (laporan) await kabarkanAduan(env, supabaseAdminRest, laporan, reason);
+        });
+      }
 
       return jsonResponse({ ok: true, message: 'Laporan konten diterima untuk ditinjau pengelola.' });
     }

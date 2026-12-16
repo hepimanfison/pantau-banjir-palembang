@@ -203,7 +203,7 @@ export default function AboutMethodModal({ isOpen, onClose }) {
             <ul className="list-disc pl-5 space-y-1 text-xs text-slate-600 leading-relaxed">
               <li>Penanda perangkat dan alamat IP disimpan dalam bentuk hash (HMAC-SHA256) paling lama <strong>7 hari</strong> untuk membatasi spam, menentukan status surut (minimal 2 perangkat dan 2 jaringan berbeda), dan menghitung pelapor berbeda.</li>
               <li>Formulir memakai <strong>Cloudflare Turnstile</strong> untuk mencegah bot. Cloudflare memproses data browser dan alamat IP Anda saat verifikasi.</li>
-              <li>Foto baru tampil ke publik setelah ditinjau pengelola. Data lokasi di dalam file foto dihapus saat diunggah.</li>
+              <li>Foto baru tampil ke publik setelah ditinjau pengelola. Untuk ditinjau, foto dan isi laporan dikirim ke akun Telegram pengelola. Data lokasi di dalam file foto dihapus saat diunggah.</li>
               <li>Jika Anda mengobrol dengan bot Telegram, <strong>teks pertanyaan Anda dikirim ke Google Gemini</strong> bersama data jarak laporan, peringatan BMKG, dan prakiraan cuaca kota. Nama, label lokasi, dan koordinat Anda tidak ikut dikirim. Jangan menulis data pribadi di pertanyaan.</li>
               <li>Notifikasi bahaya memakai template tetap tanpa AI, dan butuh minimal 3 pelapor dari 2 sumber berbeda.</li>
             </ul>

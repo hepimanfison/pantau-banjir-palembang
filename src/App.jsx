@@ -1009,7 +1009,6 @@ export default function App() {
 
       <ReportDetailCard
         report={selectedReport}
-        allReports={reports}
         currentRainMm={weather.currentMm}
         userVote={selectedReport ? votes[selectedReport.id] : null}
         onClose={() => setSelectedReportId(null)}

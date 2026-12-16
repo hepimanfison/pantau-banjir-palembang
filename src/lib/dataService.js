@@ -10,7 +10,7 @@ const STORAGE_KEYS = {
 
 // Kolom publik eksplisit sesuai Bagian 7 (reporter_hash tidak pernah diminta publik)
 const PUBLIC_REPORT_COLUMNS =
-  'id,created_at,expires_at,location_name,latitude,longitude,severity,water_depth_cm,depth_category,description,photo_url,status,is_verified,still_flooded_count,receded_count,in_risk_zone';
+  'id,created_at,expires_at,location_name,latitude,longitude,severity,water_depth_cm,depth_category,description,photo_url,status,is_verified,still_flooded_count,receded_count,in_risk_zone,pendukung';
 
 function getOrCreateDeviceToken() {
   try {
@@ -376,8 +376,14 @@ export const DataService = {
       flags: json.flags || [],
       auditLogs: json.auditLogs || [],
       hidden: json.hidden || [],
-      photos: json.photos || []
+      photos: json.photos || [],
+      telegram: json.telegram || null
     };
+  },
+
+  /** 'telegram_link' mengembalikan tautan sekali pakai; 'telegram_unlink' memutus hubungan. */
+  async aturTelegramPengelola(action) {
+    return this.moderateReport('', action);
   },
 
   /** Semua tindakan pengelola lewat server supaya tercatat di admin_audit_logs. */
