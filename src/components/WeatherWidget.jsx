@@ -263,32 +263,71 @@ export default function WeatherWidget({ weather, onRefresh, topOffset = 116 }) {
                       <p className="text-[11px] text-slate-700 leading-relaxed whitespace-pre-line">
                         {alert.description || 'Tidak ada rincian tambahan dari BMKG.'}
                       </p>
-                      {alert.link && (
-                        <a
-                          href={alert.link}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 mt-1.5 text-[10px] font-bold text-blue-700 hover:text-blue-900 underline"
-                        >
-                          <span>Sumber: BMKG (Buka Peringatan Resmi)</span>
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      )}
+                      <a
+                        href={alert.link || weather.bmkgSourceUrl || 'https://www.bmkg.go.id/alerts/nowcast/id'}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 mt-1.5 text-[10px] font-bold text-blue-700 hover:text-blue-900 underline"
+                      >
+                        <span>Sumber: BMKG (Buka Peringatan Resmi)</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
                     </div>
                   ))}
+                  {weather.bmkgFetchedAt && (
+                    <p className="text-[10px] text-slate-500 pt-1 border-t border-slate-100">
+                      Sinkron BMKG terakhir: {formatBmkgTime(weather.bmkgFetchedAt)}
+                      {weather.bmkgIsStale ? ' (data agak lama)' : ''}
+                    </p>
+                  )}
                 </div>
               )}
             </div>
+          ) : weather.bmkgStatus === 'stale' ? (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-2 text-[10px] text-amber-900 space-y-1">
+              <p className="font-semibold">Data BMKG belum diperbarui</p>
+              <p className="text-amber-800">
+                {weather.bmkgFetchedAt
+                  ? `Sinkron terakhir: ${formatBmkgTime(weather.bmkgFetchedAt)}. `
+                  : 'Sinkronisasi tertunda. '}
+                <a
+                  href={weather.bmkgSourceUrl || 'https://www.bmkg.go.id/alerts/nowcast/id'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline font-semibold text-blue-700"
+                >
+                  Cek langsung di BMKG
+                </a>
+              </p>
+            </div>
           ) : weather.bmkgStatus === 'error' ? (
-            <div className="bg-slate-100 border border-slate-200 rounded-xl p-2 text-[10px] text-slate-600">
-              Peringatan BMKG gagal dimuat. Cek{' '}
-              <a href="https://www.bmkg.go.id" target="_blank" rel="noopener noreferrer" className="underline font-semibold text-blue-700">
-                situs resmi BMKG
-              </a>.
+            <div className="bg-slate-100 border border-slate-200 rounded-xl p-2 text-[10px] text-slate-600 space-y-1">
+              <p>
+                Peringatan BMKG gagal dimuat. Cek{' '}
+                <a
+                  href={weather.bmkgSourceUrl || 'https://www.bmkg.go.id/alerts/nowcast/id'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline font-semibold text-blue-700"
+                >
+                  situs resmi BMKG
+                </a>.
+              </p>
             </div>
           ) : weather.bmkgStatus === 'empty' ? (
-            <div className="bg-slate-50 border border-slate-200 rounded-xl p-2 text-[10px] text-slate-500">
-              Tidak ada peringatan aktif yang ditemukan saat dicek.
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-2 text-[10px] text-slate-600 space-y-1">
+              <p>Tidak ada peringatan aktif untuk Sumsel saat dicek.</p>
+              <p className="text-slate-500">
+                {weather.bmkgFetchedAt ? `Cek terakhir: ${formatBmkgTime(weather.bmkgFetchedAt)} • ` : ''}
+                <a
+                  href={weather.bmkgSourceUrl || 'https://www.bmkg.go.id/alerts/nowcast/id'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline font-semibold text-blue-700"
+                >
+                  Sumber BMKG
+                </a>
+              </p>
             </div>
           ) : null}
 

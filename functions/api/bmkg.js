@@ -13,6 +13,9 @@ const CORS_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8'
 };
 
+const BMKG_SOURCE_URL = 'https://www.bmkg.go.id/alerts/nowcast/id';
+const STALE_THRESHOLD_MS = 25 * 60 * 1000;
+
 const BMKG_HEADERS = {
   'User-Agent': 'Mozilla/5.0 (compatible; PantauBanjirPalembang/2.22; +https://pantau-banjir-palembang.pages.dev)',
   Accept: 'application/rss+xml, application/xml, text/xml, application/json, */*'
@@ -148,7 +151,7 @@ function parseSumselAlerts(rssXml) {
   return items;
 }
 
-function parseCapDetailXml(item, capXml, detailUrl) {
+function parseCapDetailXml(item, capXml, detailUrl, nowMs = Date.now()) {
   const fallbackAffects = `${item.title || ''} ${item.description || ''}`.toLowerCase().includes('palembang');
   const base = {
     title: item.title,
@@ -177,7 +180,7 @@ function parseCapDetailXml(item, capXml, detailUrl) {
   const expires = extractXmlTag(capXml, 'expires') || null;
   if (expires) {
     const expMs = Date.parse(expires);
-    if (Number.isFinite(expMs) && expMs <= Date.now()) {
+    if (Number.isFinite(expMs) && expMs <= nowMs) {
       return { ...base, expires, is_expired: true };
     }
   }
@@ -216,17 +219,17 @@ function parseCapDetailXml(item, capXml, detailUrl) {
   };
 }
 
-async function enrichAlertWithCapDetail(item, detailXmlMap = null) {
+async function enrichAlertWithCapDetail(item, detailXmlMap = null, nowMs = Date.now()) {
   const detailUrl = item.link?.endsWith('.xml')
     ? item.link
     : item.link?.replace(/\/?$/, '_alert.xml');
 
   if (detailXmlMap && (detailXmlMap[item.link] || detailXmlMap[detailUrl])) {
-    return parseCapDetailXml(item, detailXmlMap[item.link] || detailXmlMap[detailUrl], detailUrl);
+    return parseCapDetailXml(item, detailXmlMap[item.link] || detailXmlMap[detailUrl], detailUrl, nowMs);
   }
 
   if (!item.link || !item.link.includes('bmkg.go.id')) {
-    return parseCapDetailXml(item, '', detailUrl);
+    return parseCapDetailXml(item, '', detailUrl, nowMs);
   }
 
   try {
@@ -238,31 +241,64 @@ async function enrichAlertWithCapDetail(item, detailXmlMap = null) {
       cf: { cacheTtl: 600, cacheEverything: true }
     });
     clearTimeout(timer);
-    if (!res.ok) return parseCapDetailXml(item, '', detailUrl);
+    if (!res.ok) return parseCapDetailXml(item, '', detailUrl, nowMs);
     const capXml = await res.text();
-    return parseCapDetailXml(item, capXml, detailUrl);
+    return parseCapDetailXml(item, capXml, detailUrl, nowMs);
   } catch {
-    return parseCapDetailXml(item, '', detailUrl);
+    return parseCapDetailXml(item, '', detailUrl, nowMs);
   }
 }
 
-async function buildAlertsPayloadFromRss(rssXml, detailXmlMap = null, sourceLabel = 'BMKG CAP Nowcast') {
+export async function buildAlertsPayloadFromRss(rssXml, detailXmlMap = null, sourceLabel = 'BMKG CAP Nowcast', nowMs = Date.now()) {
   const rawAlerts = parseSumselAlerts(rssXml);
+  // Proses semua item Sumsel tanpa dipotong; buang hanya yang sudah expires atau cancel
   const enriched = await Promise.all(
-    rawAlerts.slice(0, 5).map((item) => enrichAlertWithCapDetail(item, detailXmlMap))
+    rawAlerts.map((item) => enrichAlertWithCapDetail(item, detailXmlMap, nowMs))
   );
   const activeAlerts = enriched
     .filter((a) => !a.is_expired && !a.is_cancelled)
     .sort((a, b) => Number(b.affects_palembang) - Number(a.affects_palembang));
 
+  const fetchedAtIso = new Date(nowMs).toISOString();
   return {
     ok: true,
+    status: activeAlerts.length > 0 ? 'ok' : 'empty',
+    is_stale: false,
     source: sourceLabel,
+    source_url: BMKG_SOURCE_URL,
     region: 'Sumatera Selatan / Kota Palembang',
-    fetched_at: new Date().toISOString(),
+    fetched_at: fetchedAtIso,
     active_count: activeAlerts.length,
     palembang_affected_count: activeAlerts.filter((a) => a.affects_palembang).length,
     alerts: activeAlerts
+  };
+}
+
+export function evaluateCachedAlertsSnapshot(row, nowMs = Date.now()) {
+  if (!row?.payload) return null;
+  const fetchedAt = row.fetched_at || row.payload.fetched_at || null;
+  const fetchedMs = fetchedAt ? Date.parse(fetchedAt) : NaN;
+  const ageMs = Number.isFinite(fetchedMs) ? Math.max(0, nowMs - fetchedMs) : Infinity;
+  const isStale = !Number.isFinite(ageMs) || ageMs > STALE_THRESHOLD_MS;
+
+  const alerts = (row.payload.alerts || []).filter((a) => {
+    if (a.is_cancelled) return false;
+    if (!a.expires) return true;
+    const expMs = Date.parse(a.expires);
+    return !Number.isFinite(expMs) || expMs > nowMs;
+  });
+
+  const status = alerts.length > 0 ? 'ok' : (isStale ? 'stale' : 'empty');
+  return {
+    ...row.payload,
+    ok: true,
+    status,
+    is_stale: isStale,
+    source_url: row.payload.source_url || BMKG_SOURCE_URL,
+    fetched_at: fetchedAt,
+    active_count: alerts.length,
+    palembang_affected_count: alerts.filter((a) => a.affects_palembang).length,
+    alerts
   };
 }
 
@@ -350,81 +386,87 @@ export async function onRequest(context) {
     if (edgeCached) return edgeCached;
 
     // 1. Utamakan snapshot BMKG dari Supabase (hasil sinkronisasi GitHub Actions setiap 15 menit)
+    let staleFallbackPayload = null;
     try {
       const rows = await supabaseRest(env, 'bmkg_alert_cache?id=eq.sumsel_alerts&select=payload,fetched_at');
       const row = rows?.[0];
-      if (row?.payload) {
-        const ageMs = Date.now() - Date.parse(row.fetched_at || 0);
-        // Gunakan snapshot jika usianya <= 90 menit, dan filter ulang alert yang mungkin baru kedaluwarsa
-        if (Number.isFinite(ageMs) && ageMs <= 90 * 60 * 1000) {
-          const alerts = (row.payload.alerts || []).filter((a) => {
-            if (!a.expires) return true;
-            const expMs = Date.parse(a.expires);
-            return !Number.isFinite(expMs) || expMs > Date.now();
-          });
-          const payload = {
-            ...row.payload,
-            ok: true,
-            active_count: alerts.length,
-            palembang_affected_count: alerts.filter((a) => a.affects_palembang).length,
-            alerts
-          };
-          const resp = new Response(JSON.stringify(payload), {
+      const evaluated = evaluateCachedAlertsSnapshot(row, Date.now());
+      if (evaluated) {
+        if (!evaluated.is_stale) {
+          const resp = new Response(JSON.stringify(evaluated), {
             status: 200,
             headers: {
               ...CORS_HEADERS,
-              'Cache-Control': 'public, max-age=120, s-maxage=120',
+              'Cache-Control': 'public, max-age=60, s-maxage=60',
               'X-BMKG-Cache': 'SUPABASE-SYNC'
             }
           });
           context.waitUntil(cache.put(freshCacheKey, resp.clone()));
           return resp;
         }
+        // Snapshot sudah > 25 menit: simpan sebagai fallback stale bila fetch langsung BMKG gagal (429)
+        staleFallbackPayload = evaluated;
       }
     } catch {
       // Lanjut fallback ke fetch langsung bila tabel belum dibuat atau sementara gagal
     }
-  }
 
-  // 2. Fallback fetch langsung ke BMKG
-  try {
-    const target = 'https://www.bmkg.go.id/alerts/nowcast/id';
-    const res = await fetch(target, {
-      headers: BMKG_HEADERS,
-      cf: { cacheTtl: 600, cacheEverything: true }
-    });
-    if (!res.ok) throw new Error(`BMKG CAP HTTP ${res.status}`);
-    const xml = await res.text();
-    const payload = await buildAlertsPayloadFromRss(xml, null, 'BMKG CAP Nowcast');
+    // 2. Fallback fetch langsung ke BMKG saat cache belum ada atau sudah stale (> 25 menit)
+    try {
+      const res = await fetch(BMKG_SOURCE_URL, {
+        headers: BMKG_HEADERS,
+        cf: { cacheTtl: 120, cacheEverything: true }
+      });
+      if (!res.ok) throw new Error(`BMKG CAP HTTP ${res.status}`);
+      const xml = await res.text();
+      const payload = await buildAlertsPayloadFromRss(xml, null, 'BMKG CAP Nowcast');
 
-    const response = new Response(JSON.stringify(payload), {
-      status: 200,
-      headers: {
-        ...CORS_HEADERS,
-        'Cache-Control': 'public, max-age=300, s-maxage=300',
-        'X-BMKG-Cache': 'DIRECT-MISS'
-      }
-    });
-    context.waitUntil(cache.put(freshCacheKey, response.clone()));
-    return response;
-  } catch (err) {
-    const errResponse = new Response(
-      JSON.stringify({
-        ok: false,
-        source: 'BMKG Proxy',
-        error: err.message || 'Gagal mengambil data BMKG',
-        alerts: []
-      }),
-      {
+      const response = new Response(JSON.stringify(payload), {
         status: 200,
         headers: {
           ...CORS_HEADERS,
-          'Cache-Control': 'public, max-age=60, s-maxage=60',
-          'X-BMKG-Cache': 'ERROR-COOLDOWN'
+          'Cache-Control': 'public, max-age=120, s-maxage=120',
+          'X-BMKG-Cache': 'DIRECT-MISS'
         }
+      });
+      context.waitUntil(cache.put(freshCacheKey, response.clone()));
+      return response;
+    } catch (err) {
+      if (staleFallbackPayload) {
+        const staleResp = new Response(JSON.stringify(staleFallbackPayload), {
+          status: 200,
+          headers: {
+            ...CORS_HEADERS,
+            'Cache-Control': 'public, max-age=60, s-maxage=60',
+            'X-BMKG-Cache': 'SUPABASE-STALE'
+          }
+        });
+        context.waitUntil(cache.put(freshCacheKey, staleResp.clone()));
+        return staleResp;
       }
-    );
-    context.waitUntil(cache.put(freshCacheKey, errResponse.clone()));
-    return errResponse;
+      const errResponse = new Response(
+        JSON.stringify({
+          ok: false,
+          status: 'error',
+          is_stale: false,
+          source: 'BMKG Proxy',
+          source_url: BMKG_SOURCE_URL,
+          fetched_at: null,
+          error: err.message || 'Gagal mengambil data BMKG',
+          alerts: []
+        }),
+        {
+          status: 200,
+          headers: {
+            ...CORS_HEADERS,
+            'Cache-Control': 'public, max-age=60, s-maxage=60',
+            'X-BMKG-Cache': 'ERROR-COOLDOWN'
+          }
+        }
+      );
+      context.waitUntil(cache.put(freshCacheKey, errResponse.clone()));
+      return errResponse;
+    }
   }
+
 }

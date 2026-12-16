@@ -18,7 +18,10 @@ export function buildUnavailableWeather() {
     dailyDates: [],
     dailyRainMm: [],
     bmkgAlerts: [],
-    bmkgStatus: 'unknown', // 'ok' | 'empty' | 'error'
+    bmkgStatus: 'unknown', // 'ok' | 'empty' | 'stale' | 'error'
+    bmkgFetchedAt: null,
+    bmkgIsStale: false,
+    bmkgSourceUrl: 'https://www.bmkg.go.id/alerts/nowcast/id',
     fetchedAtMs: null,
     updatedAt: 'Data cuaca tidak tersedia'
   };
@@ -376,9 +379,18 @@ export async function fetchLiveWeatherAndAlerts() {
       weather.bmkgStatus = 'error';
     } else {
       const bmkgJson = await bmkgRes.json();
+      weather.bmkgFetchedAt = bmkgJson?.fetched_at || null;
+      weather.bmkgIsStale = Boolean(bmkgJson?.is_stale);
+      if (bmkgJson?.source_url) weather.bmkgSourceUrl = bmkgJson.source_url;
       if (bmkgJson?.ok && Array.isArray(bmkgJson.alerts)) {
         weather.bmkgAlerts = bmkgJson.alerts;
-        weather.bmkgStatus = bmkgJson.alerts.length > 0 ? 'ok' : 'empty';
+        if (bmkgJson.alerts.length > 0) {
+          weather.bmkgStatus = 'ok';
+        } else if (bmkgJson.status === 'stale' || bmkgJson.is_stale) {
+          weather.bmkgStatus = 'stale';
+        } else {
+          weather.bmkgStatus = 'empty';
+        }
       } else {
         weather.bmkgStatus = 'error';
       }
