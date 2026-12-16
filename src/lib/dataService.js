@@ -4,8 +4,29 @@ import { getDefaultRiskLayers, checkPointInRiskZones } from './geo';
 const STORAGE_KEYS = {
   REPORTS: 'palembang_flood_reports_v2',
   RISK_LAYERS: 'palembang_risk_layers_v2',
-  VOTES: 'palembang_flood_votes_v2'
+  VOTES: 'palembang_flood_votes_v2',
+  DEVICE_TOKEN: 'palembang_device_token_v1'
 };
+
+// Kolom publik eksplisit sesuai Bagian 7 (reporter_hash tidak pernah diminta publik)
+const PUBLIC_REPORT_COLUMNS =
+  'id,created_at,expires_at,location_name,latitude,longitude,severity,water_depth_cm,depth_category,description,photo_url,status,is_verified,still_flooded_count,receded_count,in_risk_zone';
+
+function getOrCreateDeviceToken() {
+  try {
+    let tok = localStorage.getItem(STORAGE_KEYS.DEVICE_TOKEN);
+    if (!tok) {
+      tok =
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `dev-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+      localStorage.setItem(STORAGE_KEYS.DEVICE_TOKEN, tok);
+    }
+    return tok;
+  } catch {
+    return `ephemeral-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
 
 function safeGet(key, fallback) {
   try {
@@ -107,7 +128,7 @@ export const DataService = {
     if (isSupabaseConfigured) {
       const { data, error } = await supabase
         .from('flood_reports')
-        .select('*')
+        .select(PUBLIC_REPORT_COLUMNS)
         .order('created_at', { ascending: false });
       if (error) throw error;
       return (data || []).filter((r) => this.isReportActiveWindow(r));
@@ -163,13 +184,26 @@ export const DataService = {
     };
 
     if (isSupabaseConfigured) {
-      const { data, error } = await supabase
-        .from('flood_reports')
-        .insert([record])
-        .select()
-        .single();
-      if (error) throw error;
-      return data;
+      const res = await fetch('/api/reports', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'create',
+          device_token: getOrCreateDeviceToken(),
+          location_name: payload.location_name,
+          latitude: payload.latitude,
+          longitude: payload.longitude,
+          depth_category: payload.depth_category || 'tidak_tahu',
+          description: payload.description || '',
+          photo_url: payload.photo_url || '',
+          in_risk_zone: inRisk
+        })
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.ok) {
+        throw new Error(json?.error || 'Gagal mengirim laporan ke server.');
+      }
+      return json.data;
     }
 
     const localRecord = {
@@ -202,19 +236,21 @@ export const DataService = {
       : report.expires_at;
 
     if (isSupabaseConfigured) {
-      const patch = {
-        still_flooded_count: nextStill,
-        receded_count: nextReceded,
-        status: nextStatus
-      };
-      const { data, error } = await supabase
-        .from('flood_reports')
-        .update(patch)
-        .eq('id', report.id)
-        .select()
-        .single();
-      if (error) throw error;
-      return { updated: data, autoReceded: shouldRecede && report.status !== 'receded' };
+      const res = await fetch('/api/reports', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'vote',
+          device_token: getOrCreateDeviceToken(),
+          report_id: report.id,
+          vote: voteType
+        })
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.ok) {
+        throw new Error(json?.error || 'Gagal menyimpan konfirmasi suara.');
+      }
+      return { updated: json.data, autoReceded: Boolean(json.autoReceded) };
     }
 
     const current = safeGet(STORAGE_KEYS.REPORTS, null) || getLocalMockReports();
@@ -232,6 +268,27 @@ export const DataService = {
     });
     safeSet(STORAGE_KEYS.REPORTS, nextList);
     return { updated: updatedRow, autoReceded: shouldRecede && report.status !== 'receded' };
+  },
+
+  async flagReport(reportId, reason = 'Konten tidak pantas / laporan keliru') {
+    if (isSupabaseConfigured) {
+      const res = await fetch('/api/reports', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'flag',
+          device_token: getOrCreateDeviceToken(),
+          report_id: reportId,
+          reason
+        })
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.ok) {
+        throw new Error(json?.error || 'Gagal melaporkan konten.');
+      }
+      return json;
+    }
+    return { ok: true, message: 'Laporan konten dicatat (mode lokal).' };
   },
 
   async updateReport(id, patch) {

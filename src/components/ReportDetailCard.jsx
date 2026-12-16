@@ -7,7 +7,7 @@ import {
   Sun,
   Car,
   ExternalLink,
-  MessageCircle
+  MessageCircle, Flag
 } from 'lucide-react';
 import {
   SAFETY_NOTICE,
@@ -18,7 +18,7 @@ import {
   buildWhatsAppShareUrl
 } from '../lib/geo';
 
-export default function ReportDetailCard({ report, allReports = [], currentRainMm, userVote, onClose, onVote }) {
+export default function ReportDetailCard({ report, allReports = [], currentRainMm, userVote, onClose, onVote, onFlag }) {
   if (!report) return null;
   const meta = getSeverityMeta(report.severity, report.status);
   const trust = getReportTrustLabel(report, allReports);
@@ -124,7 +124,7 @@ export default function ReportDetailCard({ report, allReports = [], currentRainM
             rel="noopener noreferrer"
             className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition"
           >
-            <MessageCircle className="w-3.5 h-3.5" />
+            <MessageCircle, Flag className="w-3.5 h-3.5" />
             <span>Share WA</span>
           </a>
         </div>
@@ -156,7 +156,22 @@ export default function ReportDetailCard({ report, allReports = [], currentRainM
               <span className="px-1.5 py-0.5 rounded-full bg-emerald-200/80 text-[11px]">{report.receded_count}</span>
             </button>
           </div>
-          <p className="text-[10px] text-slate-400">Laporan berlaku 3 jam (diperpanjang +2 jam tiap konfirmasi Masih Banjir). Berubah menjadi <strong>Sudah Surut</strong> jika konfirmasi "Sudah Surut" &ge; 2.</p>
+          <div className="flex items-start justify-between gap-2 pt-0.5">
+            <p className="text-[10px] text-slate-400">
+              Laporan berlaku 3 jam (diperpanjang +2 jam tiap konfirmasi Masih Banjir). Berubah menjadi <strong>Sudah Surut</strong> jika konfirmasi "Sudah Surut" &ge; 2.
+            </p>
+            {onFlag && (
+              <button
+                type="button"
+                onClick={() => onFlag(report)}
+                className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 hover:text-red-600 shrink-0 transition"
+                title="Laporkan foto sensitif, spam, atau laporan keliru ke pengelola"
+              >
+                <Flag className="w-3 h-3" />
+                <span>Laporkan konten</span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </section>

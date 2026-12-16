@@ -702,6 +702,14 @@ export default function App() {
         userVote={selectedReport ? votes[selectedReport.id] : null}
         onClose={() => setSelectedReportId(null)}
         onVote={handleVote}
+        onFlag={async (rep) => {
+          try {
+            await DataService.flagReport(rep.id, 'Dilaporkan warga melalui tombol Laporkan konten');
+            showToast('Terima kasih. Laporan konten telah dikirim untuk ditinjau pengelola.', 'info');
+          } catch (err) {
+            showToast(err.message || 'Gagal melaporkan konten.', 'error');
+          }
+        }}
       />
 
       {!selectedReport && (
