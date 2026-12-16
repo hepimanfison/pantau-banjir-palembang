@@ -769,7 +769,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setSidebarTab('hotspots')}
-                  className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${
+                  className={`min-h-[44px] py-2 px-2 rounded-lg text-[11px] font-bold transition ${
                     sidebarTab === 'hotspots' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -778,7 +778,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setSidebarTab('reports')}
-                  className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${
+                  className={`min-h-[44px] py-2 px-2 rounded-lg text-[11px] font-bold transition ${
                     sidebarTab === 'reports' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -875,7 +875,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => (adminLoggedIn ? setShowAdminDashboard(true) : setLoginModalOpen(true))}
-              className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
+              className="w-full min-h-[44px] flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
             >
               <Shield className="w-4 h-4" />
               <span>{adminLoggedIn ? 'Buka Panel Pengelola' : 'Masuk Pengelola'}</span>
@@ -1037,7 +1037,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => setReportModalOpen(true)}
-          className="min-h-[44px] min-w-[44px] flex items-center gap-1.5 sm:gap-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm px-4 py-2.5 sm:px-5 sm:py-3.5 rounded-full shadow-xl transition"
+          className="min-h-[44px] min-w-[152px] sm:min-w-[44px] flex items-center justify-center gap-1.5 sm:gap-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm px-5 py-2.5 sm:px-5 sm:py-3.5 rounded-full shadow-xl transition"
         >
           <PlusCircle className="w-4 h-4 sm:w-5 sm:h-5" />
           <span>Lapor Banjir</span>

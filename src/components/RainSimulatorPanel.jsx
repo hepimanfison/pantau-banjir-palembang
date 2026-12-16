@@ -20,10 +20,12 @@ export default function RainSimulatorPanel({
         <button
           type="button"
           onClick={onEnterSimMode}
-          className="min-h-[44px] min-w-[44px] flex items-center gap-2 bg-slate-900/95 hover:bg-slate-800 text-white px-4 py-2.5 rounded-full shadow-xl border border-slate-700 text-xs font-bold transition"
+          aria-label="Buka Mode Simulasi Hujan (1–3 Jam)"
+          className="min-h-[44px] min-w-[44px] flex items-center gap-1.5 sm:gap-2 bg-slate-900/95 hover:bg-slate-800 text-white px-3.5 sm:px-4 py-2.5 rounded-full shadow-xl border border-slate-700 text-xs font-bold transition"
         >
           <CloudLightning className="w-4 h-4 text-amber-400 shrink-0" />
-          <span>Buka Mode Simulasi Hujan (1–3 Jam)</span>
+          <span className="sm:hidden">Simulasi</span>
+          <span className="hidden sm:inline">Buka Mode Simulasi Hujan (1–3 Jam)</span>
         </button>
       </div>
     );

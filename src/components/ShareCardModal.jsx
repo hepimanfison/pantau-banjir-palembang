@@ -181,13 +181,26 @@ export default function ShareCardModal({
     wrapText(ctx, bmkgText, 100, 668, 880, 34, 2);
 
     if (hasBmkg) {
-      const expStr = primaryBmkg.expires
-        ? new Date(primaryBmkg.expires).toLocaleTimeString('id-ID', {
+      let expStr = '';
+      if (primaryBmkg.expires) {
+        const expDate = new Date(primaryBmkg.expires);
+        if (!Number.isNaN(expDate.getTime())) {
+          const datePart = expDate.toLocaleDateString('id-ID', {
             timeZone: 'Asia/Jakarta',
-            hour: '2-digit',
-            minute: '2-digit'
-          })
-        : '';
+            day: 'numeric',
+            month: 'short'
+          });
+          const timePart = expDate
+            .toLocaleTimeString('id-ID', {
+              timeZone: 'Asia/Jakarta',
+              hour: '2-digit',
+              minute: '2-digit',
+              hour12: false
+            })
+            .replace(':', '.');
+          expStr = `${datePart}, ${timePart}`;
+        }
+      }
       const areaSnippet = primaryBmkg.areaDesc ? `Wilayah: ${primaryBmkg.areaDesc}` : '';
       const expiryLabel = expStr ? `Berlaku sampai ${expStr} WIB` : '';
       const metaLine = [expiryLabel, areaSnippet].filter(Boolean).join(' • ');
