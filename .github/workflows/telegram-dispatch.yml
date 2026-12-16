@@ -1,11 +1,10 @@
 name: Telegram Flood Alert Dispatch
 
+# Jadwal otomatis sudah pindah ke Cloudflare Worker (folder worker-jadwal/), karena jadwal
+# GitHub sering telat sampai sekitar 1 jam. Workflow ini tinggal cadangan manual:
+# tab Actions > Telegram Flood Alert Dispatch > Run workflow.
 on:
-  schedule:
-    # Jalan otomatis setiap 15 menit (24 jam)
-    - cron: '*/15 * * * *'
   workflow_dispatch:
-    # Memungkinkan tes manual 1 klik dari tab Actions di GitHub
 
 jobs:
   dispatch:
