@@ -45,22 +45,34 @@ function minDistanceToPolylineKm(lat, lng, coordsLatLng) {
   return best;
 }
 
-function PlacePickerField({ label, value, onSelect, onUseGps, showGps }) {
+function makeSessionToken() {
+  return typeof crypto !== 'undefined' && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `sess-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function PlacePickerField({ label, value, onSelect, onUseGps, showGps, onToast }) {
   const [query, setQuery] = useState(value?.name || '');
   const [results, setResults] = useState([]);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [sessionToken, setSessionToken] = useState(() => makeSessionToken());
+  const debounceRef = React.useRef(null);
 
   useEffect(() => {
     setQuery(value?.name || '');
   }, [value]);
 
-  const handleSearch = async (q) => {
+  const handleSearch = (q) => {
     const clean = q.trim();
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+
     if (!clean) {
       setResults(PALEMBANG_LANDMARKS.slice(0, 6));
+      setLoading(false);
       return;
     }
+
     const localHits = PALEMBANG_LANDMARKS.filter(
       (lm) =>
         lm.name.toLowerCase().includes(clean.toLowerCase()) ||
@@ -68,32 +80,95 @@ function PlacePickerField({ label, value, onSelect, onUseGps, showGps }) {
     );
     setResults(localHits);
 
-    if (clean.length < 3) return;
+    if (clean.length < 2) {
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
-    try {
-      const res = await fetch(`/api/places?q=${encodeURIComponent(clean)}`);
-      if (res.ok) {
-        const json = await res.json();
-        if (Array.isArray(json?.suggestions) && json.suggestions.length > 0) {
-          const mapped = json.suggestions
-            .filter((s) => Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lng)))
-            .map((s) => ({
-              id: s.id,
+    debounceRef.current = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/places?action=autocomplete&q=${encodeURIComponent(clean)}&session=${encodeURIComponent(sessionToken)}`
+        );
+        if (res.ok) {
+          const json = await res.json();
+          if (Array.isArray(json?.suggestions) && json.suggestions.length > 0) {
+            const gMapped = json.suggestions.map((s) => ({
+              id: s.id || s.placeId,
+              placeId: s.placeId,
               name: s.name,
-              area: s.sub || 'Palembang',
-              lat: Number(s.lat),
-              lng: Number(s.lng)
+              area: s.sub || 'Google Maps • Palembang',
+              source: 'google'
             }));
-          if (mapped.length) {
-            setResults([...mapped, ...localHits].slice(0, 7));
+            setResults([...gMapped, ...localHits].slice(0, 7));
+            setLoading(false);
+            return;
           }
         }
+      } catch {
+        // Fallback ke Photon OSM jika offline / error
       }
-    } catch {
-      // Gunakan local landmarks jika offline
-    } finally {
-      setLoading(false);
+
+      try {
+        const pRes = await fetch(
+          `https://photon.komoot.io/api/?q=${encodeURIComponent(`${clean} Palembang`)}&lat=-2.9761&lon=104.7754&limit=5`
+        );
+        if (pRes.ok) {
+          const pData = await pRes.json();
+          const pMapped = (pData?.features || [])
+            .map((f, idx) => {
+              const [lng, lat] = f?.geometry?.coordinates || [];
+              const p = f?.properties || {};
+              if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+              return {
+                id: `photon-${idx}-${lat}`,
+                name: p.name || p.street || clean,
+                area: [p.street, p.district, p.city].filter(Boolean).join(', ') || 'OpenStreetMap',
+                lat: Number(lat.toFixed(6)),
+                lng: Number(lng.toFixed(6)),
+                source: 'osm'
+              };
+            })
+            .filter(Boolean);
+          if (pMapped.length) {
+            setResults([...pMapped, ...localHits].slice(0, 7));
+          }
+        }
+      } catch {
+        // Tetap tampilkan localHits
+      } finally {
+        setLoading(false);
+      }
+    }, 250);
+  };
+
+  const handleChooseItem = async (item) => {
+    setQuery(item.name);
+    setOpen(false);
+
+    if (item.source === 'google' && item.placeId && !Number.isFinite(item.lat)) {
+      setLoading(true);
+      try {
+        const res = await fetch(
+          `/api/places?action=details&placeId=${encodeURIComponent(item.placeId)}&session=${encodeURIComponent(sessionToken)}`
+        );
+        const data = await res.json();
+        setSessionToken(makeSessionToken());
+        if (data?.ok && Number.isFinite(Number(data.lat)) && Number.isFinite(Number(data.lng))) {
+          onSelect({ name: item.name, lat: Number(data.lat), lng: Number(data.lng) });
+        } else {
+          onToast?.('Koordinat lokasi tidak ditemukan. Coba pilih saran lain.', 'warning');
+        }
+      } catch {
+        onToast?.('Gagal mengambil detail lokasi dari Google Maps.', 'error');
+      } finally {
+        setLoading(false);
+      }
+      return;
     }
+
+    onSelect({ name: item.name, lat: item.lat, lng: item.lng });
   };
 
   return (
@@ -124,7 +199,7 @@ function PlacePickerField({ label, value, onSelect, onUseGps, showGps }) {
             setOpen(true);
             handleSearch(e.target.value);
           }}
-          placeholder="Ketik nama tempat, jalan, atau pilih landmark..."
+          placeholder="Ketik nama tempat, kantor, atau jalan..."
           className="w-full min-h-[44px] pl-9 pr-9 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
         />
         {loading && (
@@ -133,16 +208,12 @@ function PlacePickerField({ label, value, onSelect, onUseGps, showGps }) {
       </div>
 
       {open && results.length > 0 && (
-        <div className="absolute z-30 mt-1 w-full bg-white border border-slate-200 rounded-xl shadow-xl max-h-48 overflow-y-auto">
+        <div className="absolute z-30 mt-1 w-full bg-white border border-slate-200 rounded-xl shadow-xl max-h-52 overflow-y-auto">
           {results.map((item) => (
             <button
               key={item.id || `${item.lat}-${item.lng}`}
               type="button"
-              onClick={() => {
-                onSelect({ name: item.name, lat: item.lat, lng: item.lng });
-                setQuery(item.name);
-                setOpen(false);
-              }}
+              onClick={() => handleChooseItem(item)}
               className="w-full text-left px-3 py-2.5 hover:bg-blue-50 border-b border-slate-100 last:border-b-0 transition"
             >
               <p className="text-xs font-semibold text-slate-900">{item.name}</p>
@@ -313,11 +384,13 @@ export default function RouteCheckModal({
               onSelect={setOrigin}
               onUseGps={handleUseGps}
               showGps
+              onToast={onToast}
             />
             <PlacePickerField
               label="Titik Tujuan"
               value={dest}
               onSelect={setDest}
+              onToast={onToast}
             />
           </div>
 
