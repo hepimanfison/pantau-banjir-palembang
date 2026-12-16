@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Waves, PanelLeft, X, Shield, ChevronLeft, ChevronRight, Layers,
-  ChevronDown, MapPin, ShieldCheck, CloudRain, PlusCircle, Crosshair, Navigation, Car, AlertTriangle, Info, HeartPulse, Bell
+  ChevronDown, MapPin, ShieldCheck, CloudRain, PlusCircle, Crosshair, Navigation, Car, AlertTriangle, Info, HeartPulse, Bell, WifiOff, Map as MapIcon, Send
 } from 'lucide-react';
 import FloodMap from './components/FloodMap';
 import WeatherWidget from './components/WeatherWidget';
@@ -14,6 +14,20 @@ import LocationSearchBar from './components/LocationSearchBar';
 import AboutMethodModal from './components/AboutMethodModal';
 import PostFloodHealthModal from './components/PostFloodHealthModal';
 import TelegramAlertModal from './components/TelegramAlertModal';
+import LiteModeView from './components/LiteModeView';
+import {
+  getSavedLiteMode,
+  saveLiteMode,
+  saveCachedReports,
+  loadCachedReports,
+  saveCachedWeather,
+  loadCachedWeather,
+  getOfflineQueue,
+  addToOfflineQueue,
+  removeFromOfflineQueue,
+  formatCacheTimestamp,
+  dataUrlToBlob
+} from './lib/offlineCache';
 import { DataService } from './lib/dataService';
 import { isSupabaseConfigured } from './lib/supabase';
 import {
@@ -76,6 +90,15 @@ export default function App() {
   const [loginError, setLoginError] = useState('');
 
   const [toast, setToast] = useState(null);
+  // C7: Mode Hemat Data & Offline
+  const [liteMode, setLiteMode] = useState(() => getSavedLiteMode());
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+  const [usingCachedReports, setUsingCachedReports] = useState(false);
+  const [reportsCacheTime, setReportsCacheTime] = useState(() => loadCachedReports()?.savedAt || null);
+  const [usingCachedWeather, setUsingCachedWeather] = useState(false);
+  const [weatherCacheTime, setWeatherCacheTime] = useState(() => loadCachedWeather()?.savedAt || null);
+  const [offlineQueue, setOfflineQueue] = useState(() => getOfflineQueue());
+  const [isSyncingQueue, setIsSyncingQueue] = useState(false);
   const headerRef = useRef(null);
   const [headerBottom, setHeaderBottom] = useState(116);
 
@@ -111,15 +134,94 @@ export default function App() {
       ]);
       setReports(repData);
       setRiskLayers(riskData);
+      saveCachedReports(repData);
+      setUsingCachedReports(false);
+      setReportsCacheTime(new Date().toISOString());
     } catch (err) {
-      showToast(`Gagal memuat data: ${err.message}`, 'error');
+      const cached = loadCachedReports();
+      if (cached && cached.data) {
+        setReports(cached.data);
+        setUsingCachedReports(true);
+        setReportsCacheTime(cached.savedAt);
+        showToast(`Offline/gagal memuat. Menampilkan data tersimpan (${formatCacheTimestamp(cached.savedAt)}).`, 'warning');
+      } else {
+        showToast(`Gagal memuat data: ${err.message}`, 'error');
+      }
     }
   }, [showToast]);
 
   const loadWeather = useCallback(async () => {
     const data = await fetchLiveWeatherAndAlerts();
-    setWeather(data);
+    if (data.source === 'live') {
+      setWeather(data);
+      saveCachedWeather(data);
+      setUsingCachedWeather(false);
+      setWeatherCacheTime(new Date().toISOString());
+    } else {
+      const cached = loadCachedWeather();
+      if (cached && cached.data) {
+        setWeather(cached.data);
+        setUsingCachedWeather(true);
+        setWeatherCacheTime(cached.savedAt);
+      } else {
+        setWeather(data);
+      }
+    }
   }, []);
+
+  const syncOfflineQueue = useCallback(async () => {
+    const pending = getOfflineQueue();
+    if (!pending.length || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+    setIsSyncingQueue(true);
+    let sentCount = 0;
+    for (const item of [...pending].reverse()) {
+      try {
+        let photoUrl = '';
+        if (isSupabaseConfigured && item.photoDataUrl) {
+          const blob = dataUrlToBlob(item.photoDataUrl);
+          if (blob) {
+            photoUrl = await DataService.uploadPhoto(blob);
+          }
+        }
+        await DataService.createReport(
+          {
+            location_name: item.location_name,
+            latitude: item.latitude,
+            longitude: item.longitude,
+            severity: item.severity,
+            water_depth_cm: item.water_depth_cm,
+            depth_category: item.depth_category || 'tidak_tahu',
+            description: item.description,
+            photo_url: photoUrl
+          },
+          riskLayers
+        );
+        const remaining = removeFromOfflineQueue(item.localId);
+        setOfflineQueue(remaining);
+        sentCount += 1;
+      } catch {
+        // Biarkan tetap di antrean jika masih gagal
+      }
+    }
+    setIsSyncingQueue(false);
+    if (sentCount > 0) {
+      showToast(`${sentCount} laporan dari antrean offline berhasil dikirim!`, 'success');
+      loadAll();
+    }
+  }, [riskLayers, loadAll, showToast]);
+
+  const toggleLiteMode = useCallback(() => {
+    setLiteMode((prev) => {
+      const next = !prev;
+      saveLiteMode(next);
+      if (next) setIsSimMode(false);
+      showToast(
+        next ? 'Mode Hemat Data aktif (tanpa memuat tile peta).' : 'Kembali ke tampilan peta interaktif.',
+        'info'
+      );
+      return next;
+    });
+  }, [showToast]);
 
   useEffect(() => {
     loadAll();
@@ -129,6 +231,26 @@ export default function App() {
     });
     return () => unsub();
   }, [loadAll, loadWeather]);
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      showToast('Koneksi internet kembali aktif. Memperbarui data...', 'success');
+      loadAll();
+      loadWeather();
+      syncOfflineQueue();
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+      showToast('Anda sedang offline. Data terakhir tetap dapat dilihat.', 'warning');
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [loadAll, loadWeather, syncOfflineQueue, showToast]);
 
   const filteredReports = useMemo(() => {
     const sorted = [...reports].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
@@ -205,6 +327,21 @@ export default function App() {
   };
 
   const handleSubmitReport = async (form) => {
+    const queueLocally = () => {
+      const { queue } = addToOfflineQueue(form);
+      setOfflineQueue(queue);
+      setSidebarTab('reports');
+      showToast(
+        'Sedang offline. Laporan disimpan di antrean ("Belum terkirim") dan akan dikirim saat online.',
+        'warning'
+      );
+    };
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      queueLocally();
+      return;
+    }
+
     try {
       let photoUrl = form.photoDataUrl || '';
       if (isSupabaseConfigured && form.photoBlob) {
@@ -217,12 +354,17 @@ export default function App() {
           longitude: form.longitude,
           severity: form.severity,
           water_depth_cm: form.water_depth_cm,
+          depth_category: form.depth_category || 'tidak_tahu',
           description: form.description,
           photo_url: photoUrl
         },
         riskLayers
       );
-      setReports((prev) => [created, ...prev]);
+      setReports((prev) => {
+        const next = [created, ...prev];
+        saveCachedReports(next);
+        return next;
+      });
       setActiveFilter('all');
       setSelectedReportId(created.id);
       setFlyTarget({ lat: created.latitude, lng: created.longitude, zoom: 15, ts: Date.now() });
@@ -233,6 +375,14 @@ export default function App() {
         'success'
       );
     } catch (err) {
+      const isNetworkErr =
+        (typeof navigator !== 'undefined' && !navigator.onLine) ||
+        err instanceof TypeError ||
+        /failed to fetch|network|load failed/i.test(err?.message || '');
+      if (isNetworkErr) {
+        queueLocally();
+        return;
+      }
       showToast(`Gagal mengirim laporan: ${err.message}`, 'error');
       throw err;
     }
@@ -307,36 +457,62 @@ export default function App() {
 
   return (
     <div className="relative w-full h-screen overflow-hidden">
-      <FloodMap
-        reports={filteredReports}
-        riskLayers={riskLayers}
-        layerVisibility={layerVisibility}
-        basemap={basemap}
-        selectedReportId={selectedReportId}
-        flyTarget={flyTarget}
-        isPickMode={isPickMode}
-        userLocation={userLocation}
-        isSimMode={isSimMode}
-        simDuration={simDuration}
-        simIntensity={simIntensity}
-        musiHighTide={musiHighTide}
-        forecastRainMm={forecastRain1h}
-        weatherAgeMinutes={weatherAgeMinutes}
-        onOpenAbout={() => setAboutModalOpen(true)}
-        onSelectReport={handleSelectReport}
-        onMapPick={(lat, lng) => {
-          setIsPickMode(false);
-          if (pickPurpose === 'proximity') {
-            setUserLocation({ lat, lng, isSimulated: true });
-            setFlyTarget({ lat, lng, zoom: 14, ts: Date.now() });
-            showToast('Menampilkan radar radius 2 km sekitar titik pilihan.', 'success');
-          } else {
-            setPickedCoords({ lat, lng });
-            setReportModalOpen(true);
-            showToast(`Titik dipilih: ${lat}, ${lng}`, 'success');
-          }
-        }}
-      />
+      {liteMode ? (
+        <LiteModeView
+          headerBottom={headerBottom}
+          isOnline={isOnline}
+          usingCachedReports={usingCachedReports}
+          reportsCacheTime={reportsCacheTime}
+          usingCachedWeather={usingCachedWeather}
+          weatherCacheTime={weatherCacheTime}
+          weather={weather}
+          weatherAlert={weatherAlert}
+          reports={reports}
+          filteredReports={filteredReports}
+          activeFilter={activeFilter}
+          onChangeFilter={setActiveFilter}
+          offlineQueue={offlineQueue}
+          isSyncingQueue={isSyncingQueue}
+          onSyncQueue={syncOfflineQueue}
+          onRemoveQueued={(localId) => setOfflineQueue(removeFromOfflineQueue(localId))}
+          hotspotEvaluations={hotspotEvaluations}
+          onRefresh={() => { loadAll(); loadWeather(); showToast('Memperbarui data...', 'info'); }}
+          onOpenReportModal={() => setReportModalOpen(true)}
+          onExitLiteMode={toggleLiteMode}
+          onSelectReport={handleSelectReport}
+        />
+      ) : (
+        <FloodMap
+          reports={filteredReports}
+          riskLayers={riskLayers}
+          layerVisibility={layerVisibility}
+          basemap={basemap}
+          selectedReportId={selectedReportId}
+          flyTarget={flyTarget}
+          isPickMode={isPickMode}
+          userLocation={userLocation}
+          isSimMode={isSimMode}
+          simDuration={simDuration}
+          simIntensity={simIntensity}
+          musiHighTide={musiHighTide}
+          forecastRainMm={forecastRain1h}
+          weatherAgeMinutes={weatherAgeMinutes}
+          onOpenAbout={() => setAboutModalOpen(true)}
+          onSelectReport={handleSelectReport}
+          onMapPick={(lat, lng) => {
+            setIsPickMode(false);
+            if (pickPurpose === 'proximity') {
+              setUserLocation({ lat, lng, isSimulated: true });
+              setFlyTarget({ lat, lng, zoom: 14, ts: Date.now() });
+              showToast('Menampilkan radar radius 2 km sekitar titik pilihan.', 'success');
+            } else {
+              setPickedCoords({ lat, lng });
+              setReportModalOpen(true);
+              showToast(`Titik dipilih: ${lat}, ${lng}`, 'success');
+            }
+          }}
+        />
+      )}
 
       {/* A1: Persistent Simulation Mode Banner */}
       {isSimMode && (
@@ -354,6 +530,45 @@ export default function App() {
           >
             Kembali ke kondisi terkini
           </button>
+        </div>
+      )}
+
+      {/* C7: Offline / Cache / Queue Status Banner (Map Mode) */}
+      {!liteMode && !isSimMode && (!isOnline || usingCachedReports || offlineQueue.length > 0) && (
+        <div
+          style={{ top: `${headerBottom}px` }}
+          className="fixed left-1/2 -translate-x-1/2 z-40 w-[calc(100vw-24px)] max-w-xl bg-amber-50 text-amber-950 border border-amber-300 px-3.5 py-2 rounded-xl shadow-lg flex flex-wrap items-center justify-between gap-2"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <WifiOff className="w-4 h-4 shrink-0 text-amber-700" />
+            <p className="text-[11px] font-semibold leading-snug">
+              {!isOnline
+                ? `Sedang offline • Data tersimpan: ${formatCacheTimestamp(reportsCacheTime)}`
+                : offlineQueue.length > 0
+                  ? `${offlineQueue.length} laporan menunggu dikirim (Belum terkirim)`
+                  : `Menampilkan data tersimpan: ${formatCacheTimestamp(reportsCacheTime)}`}
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isOnline && offlineQueue.length > 0 && (
+              <button
+                type="button"
+                onClick={syncOfflineQueue}
+                disabled={isSyncingQueue}
+                className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold transition inline-flex items-center gap-1"
+              >
+                <Send className="w-3 h-3" />
+                {isSyncingQueue ? 'Mengirim...' : 'Kirim Antrean'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={toggleLiteMode}
+              className="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[10px] font-bold hover:bg-slate-800 transition"
+            >
+              Mode Hemat Data
+            </button>
+          </div>
         </div>
       )}
 
@@ -454,6 +669,20 @@ export default function App() {
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
+              onClick={toggleLiteMode}
+              title={liteMode ? 'Kembali ke tampilan peta interaktif' : 'Mode Hemat Data: tampilan daftar tanpa memuat tile peta untuk sinyal lemah'}
+              aria-label={liteMode ? 'Buka Tampilan Peta' : 'Aktifkan Mode Hemat Data'}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition shrink-0 ${
+                liteMode
+                  ? 'bg-blue-600 hover:bg-blue-700 border-blue-700 text-white'
+                  : 'bg-amber-50 hover:bg-amber-100 border-amber-200 text-amber-900'
+              }`}
+            >
+              {liteMode ? <MapIcon className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5 text-amber-700" />}
+              <span className="hidden sm:inline">{liteMode ? 'Buka Peta' : 'Hemat Data'}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setTelegramModalOpen(true)}
               aria-label="Notifikasi Banjir via Telegram"
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 text-xs font-semibold transition shrink-0"
@@ -483,7 +712,9 @@ export default function App() {
         </div>
       </header>
 
-      {/* Collapsible Left Sidebar */}
+      {/* Collapsible Left Sidebar & Map Overlays (Map Mode only) */}
+      {!liteMode && (
+      <>
       <aside
         style={{ top: `${headerBottom}px` }}
         className={`fixed left-3 bottom-[84px] lg:bottom-[232px] w-[320px] max-w-[calc(100vw-24px)] z-30 lg:z-20 transition-transform duration-300 flex flex-col ${
@@ -552,7 +783,7 @@ export default function App() {
                 </button>
                 ))}
               </>
-            ) : filteredReports.length === 0 ? (
+            ) : (filteredReports.length === 0 && offlineQueue.length === 0) ? (
               <div className="text-center py-10 px-4">
                 <p className="text-xs font-semibold text-slate-700">
                   Belum ada laporan. Ini tidak berarti tidak ada banjir.
@@ -560,7 +791,19 @@ export default function App() {
                 <p className="text-[11px] text-slate-400 mt-1">Klik "Lapor Banjir" untuk melaporkan genangan di sekitar Anda.</p>
               </div>
             ) : (
-              filteredReports.map((rep) => {
+              <>
+              {offlineQueue.map((item) => (
+                <div key={item.localId} className="w-full text-left p-3 rounded-xl border border-amber-300 bg-amber-50/90 space-y-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-900 truncate">{item.location_name}</span>
+                    <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-amber-200 text-amber-950 shrink-0">
+                      Belum terkirim
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 line-clamp-2">{item.description || 'Menunggu koneksi untuk dikirim.'}</p>
+                </div>
+              ))}
+              {filteredReports.map((rep) => {
                 const meta = getSeverityMeta(rep.severity, rep.status);
                 const selected = rep.id === selectedReportId;
                 return (
@@ -582,7 +825,8 @@ export default function App() {
                     <p className="text-[11px] text-slate-500 line-clamp-2 mt-1.5">{rep.description}</p>
                   </button>
                 );
-              })
+              })}
+              </>
             )}
           </div>
 
@@ -695,6 +939,9 @@ export default function App() {
         </div>
       )}
 
+      </>
+      )}
+
       <ReportDetailCard
         report={selectedReport}
         allReports={reports}
@@ -712,6 +959,8 @@ export default function App() {
         }}
       />
 
+      {!liteMode && (
+      <>
       {!selectedReport && (
         <ProximityRiskCard
           userLocation={userLocation}
@@ -753,13 +1002,15 @@ export default function App() {
           <span>Lapor Banjir</span>
         </button>
       </div>
+      </>
+      )}
 
       <ReportFormModal
         isOpen={reportModalOpen}
         pickedCoords={pickedCoords}
         riskLayers={riskLayers}
         onClose={() => setReportModalOpen(false)}
-        onStartPickOnMap={() => { setPickPurpose('report'); setReportModalOpen(false); setIsPickMode(true); }}
+        onStartPickOnMap={() => { if (liteMode) { setLiteMode(false); saveLiteMode(false); } setPickPurpose('report'); setReportModalOpen(false); setIsPickMode(true); }}
         onSubmitReport={handleSubmitReport}
         onToast={showToast}
       />
