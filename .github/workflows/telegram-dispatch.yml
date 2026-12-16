@@ -2,13 +2,65 @@ name: Telegram Flood Alert Dispatch
 
 on:
   schedule:
+    # Jalan otomatis setiap 15 menit (24 jam)
     - cron: '*/15 * * * *'
   workflow_dispatch:
+    # Memungkinkan tes manual 1 klik dari tab Actions di GitHub
 
 jobs:
   dispatch:
     runs-on: ubuntu-latest
     steps:
+      - name: Sync BMKG CAP Alerts to Cache
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          python3 - << 'EOF'
+          import os, re, json, urllib.request
+
+          ua = {'User-Agent': 'Mozilla/5.0 (compatible; PantauBanjirPalembang/2.22; +https://pantau-banjir-palembang.pages.dev)'}
+          rss_url = 'https://www.bmkg.go.id/alerts/nowcast/id'
+
+          try:
+              req = urllib.request.Request(rss_url, headers=ua)
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  rss_xml = resp.read().decode('utf-8', errors='replace')
+              print(f"Fetched BMKG RSS: HTTP {resp.status}, {len(rss_xml)} bytes")
+          except Exception as e:
+              print(f"Warning: BMKG RSS fetch failed ({e}), skipping sync step.")
+              raise SystemExit(0)
+
+          # Ambil detail CAP XML khusus item Sumatera Selatan / Palembang
+          detail_map = {}
+          for item in re.findall(r'<item>[\s\S]*?</item>', rss_xml, re.I):
+              if 'sumatera selatan' in item.lower() or 'palembang' in item.lower():
+                  m = re.search(r'<link[^>]*>([\s\S]*?)</link>', item, re.I)
+                  if not m:
+                      continue
+                  link = m.group(1).strip()
+                  detail_url = link if link.endswith('.xml') else link.rstrip('/') + '_alert.xml'
+                  try:
+                      dreq = urllib.request.Request(detail_url, headers=ua)
+                      with urllib.request.urlopen(dreq, timeout=10) as dresp:
+                          detail_map[link] = dresp.read().decode('utf-8', errors='replace')
+                          print(f"Fetched detail CAP XML: {detail_url}")
+                  except Exception as de:
+                      print(f"Detail CAP XML skipped ({detail_url}): {de}")
+
+          payload = json.dumps({'rssXml': rss_xml, 'detailXmlMap': detail_map}).encode('utf-8')
+          post_req = urllib.request.Request(
+              'https://pantau-banjir-palembang.pages.dev/api/bmkg',
+              data=payload,
+              method='POST',
+              headers={
+                  'Authorization': f"Bearer {os.environ['CRON_SECRET']}",
+                  'Content-Type': 'application/json'
+              }
+          )
+          with urllib.request.urlopen(post_req, timeout=20) as presp:
+              print("Sync response:", presp.status, presp.read().decode('utf-8', errors='replace'))
+          EOF
+
       - name: Trigger Telegram Notification Dispatch
         run: |
           RESPONSE=$(curl -sS -w "\n%{http_code}" -X POST \
