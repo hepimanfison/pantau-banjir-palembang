@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import {
   SAFETY_NOTICE,
+  formatDistanceId,
+  titikRawanTerdekat,
   getSeverityMeta,
   getReportTrustLabel,
   getVehiclePassability,
@@ -26,6 +28,7 @@ export default function ReportDetailCard({ report, allReports = [], currentRainM
   const meta = getSeverityMeta(report.severity, report.status);
   const trust = getReportTrustLabel(report, allReports);
   const passability = getVehiclePassability(report.water_depth_cm, report.status);
+  const titikDekat = titikRawanTerdekat(report.latitude, report.longitude);
   const mapsUrl = getGoogleMapsUrl(report.latitude, report.longitude);
 
   const waText = [
@@ -82,10 +85,10 @@ export default function ReportDetailCard({ report, allReports = [], currentRainM
           <span>{passability.label}</span>
         </div>
 
-        {report.in_risk_zone && (
+        {titikDekat?.dekat && (
           <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-            <span>Berada di Zona Rawan Banjir Historis</span>
+            <span>Dekat titik rawan: {titikDekat.name} ({formatDistanceId(titikDekat.km)})</span>
           </div>
         )}
 

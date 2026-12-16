@@ -67,4 +67,12 @@ export function titikRawanDalamRadius(lat, lng, radiusKm) {
     .sort((a, b) => a.km - b.km);
 }
 
+export const DEKAT_TITIK_RAWAN_KM = 0.5;
+
+/** Titik rawan terdekat dari sebuah lokasi: { name, km, dekat } */
+export function titikRawanTerdekat(lat, lng) {
+  const [t] = titikRawanDalamRadius(Number(lat), Number(lng), Infinity);
+  return t ? { ...t, dekat: t.km <= DEKAT_TITIK_RAWAN_KM } : null;
+}
+
 export const angkaMm = (mm) => mm.toFixed(1).replace('.', ',');

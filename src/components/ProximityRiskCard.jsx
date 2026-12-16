@@ -20,7 +20,7 @@ import {
   evaluateHotspotRisk,
   haversineKm,
   formatDistanceId,
-  checkPointInRiskZones,
+  DEKAT_TITIK_RAWAN_KM,
   getHotspotPassability,
   getGoogleMapsUrl,
   getGoogleMapsDirectionsUrl,
@@ -30,7 +30,6 @@ import {
 export default function ProximityRiskCard({
   userLocation,
   reports,
-  riskLayers,
   isSimMode,
   simDuration,
   simIntensity,
@@ -45,7 +44,6 @@ export default function ProximityRiskCard({
   if (!userLocation) return null;
 
   const { lat, lng, isSimulated, label } = userLocation;
-  const inRiskZone = checkPointInRiskZones(lat, lng, riskLayers);
 
   // Hitung 3 titik historis terdekat
   const nearestHotspots = HISTORICAL_HOTSPOTS.map((hs) => {
@@ -73,6 +71,7 @@ export default function ProximityRiskCard({
     .sort((a, b) => a.distKm - b.distKm);
 
   const closest = nearestHotspots[0];
+  const dekatTitikRawan = Boolean(closest && closest.distKm <= DEKAT_TITIK_RAWAN_KM);
 
   const buildShareMessage = () => {
     const shareUrl = isSimMode
@@ -81,9 +80,6 @@ export default function ProximityRiskCard({
     const lines = [
       `*Pantau Banjir Palembang${isSimMode ? ' [MODE SIMULASI]' : ''} — Cek Risiko ${label ? label : 'Sekitar Lokasi'}*`,
       `Koordinat: ${lat.toFixed(4)}, ${lng.toFixed(4)}`,
-      inRiskZone
-        ? 'Status Zona: Berada di dalam zona rawan historis (ilustratif).'
-        : 'Status Zona: Di luar poligon zona rawan utama.',
       closest
         ? `Titik rawan terdekat: ${formatDistanceId(closest.distKm)} (${closest.name}) — status ${closest.currentEval.label} (${closest.passability.shortLabel}).`
         : '',
@@ -132,20 +128,20 @@ export default function ProximityRiskCard({
       <div className="p-3.5 overflow-y-auto custom-scrollbar space-y-3 text-xs">
         <div
           className={`px-3 py-2 rounded-xl border font-semibold flex items-center gap-2 ${
-            inRiskZone
+            dekatTitikRawan
               ? 'bg-amber-50 border-amber-200 text-amber-800'
               : 'bg-slate-50 border-slate-200 text-slate-700'
           }`}
         >
-          {inRiskZone ? (
+          {dekatTitikRawan ? (
             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
           ) : (
             <CheckCircle2 className="w-4 h-4 text-slate-500 shrink-0" />
           )}
           <span>
-            {inRiskZone
-              ? 'Titik ini berada di dalam poligon zona rawan historis.'
-              : 'Titik ini di luar poligon zona rawan utama (tetap waspada).'}
+            {dekatTitikRawan
+              ? `Lokasi ini dekat titik rawan (${formatDistanceId(closest.distKm)}).`
+              : 'Tidak ada titik rawan terdata dalam 500 m. Jalan yang tidak tercantum juga bisa banjir.'}
           </span>
         </div>
 

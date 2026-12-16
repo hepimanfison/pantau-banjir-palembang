@@ -1,5 +1,5 @@
 import { supabase, isSupabaseConfigured } from './supabase';
-import { getDefaultRiskLayers, checkPointInRiskZones } from './geo';
+import { titikRawanTerdekat } from './geo';
 
 const STORAGE_KEYS = {
   REPORTS: 'palembang_flood_reports_v2',
@@ -58,8 +58,8 @@ export function getLocalMockReports() {
       id: 'sim-001',
       created_at: new Date(now - 25 * 60 * 1000).toISOString(),
       location_name: 'Jl. Basuki Rahmat / Simpang Patal',
-      latitude: -2.9605,
-      longitude: 104.7685,
+      latitude: -2.9577,
+      longitude: 104.7418,
       severity: 'high',
       water_depth_cm: 85,
       description: '[Mode Lokal] Genangan tinggi di kedua lajur arah Simpang Patal. Motor disarankan memutar.',
@@ -185,11 +185,10 @@ export const DataService = {
         .select('*')
         .order('created_at', { ascending: false });
       if (error) throw error;
-      // Jika tabel risk_layers masih kosong di Supabase, tampilkan poligon dasar Palembang sebagai referensi peta
-      return data && data.length > 0 ? data : getDefaultRiskLayers();
+      return data || [];
     }
     const saved = safeGet(STORAGE_KEYS.RISK_LAYERS, null);
-    return Array.isArray(saved) && saved.length ? saved : getDefaultRiskLayers();
+    return Array.isArray(saved) ? saved : [];
   },
 
   async uploadPhoto(blob, turnstileToken = '') {
@@ -212,8 +211,8 @@ export const DataService = {
     return null;
   },
 
-  async createReport(payload, riskLayers) {
-    const inRisk = checkPointInRiskZones(payload.latitude, payload.longitude, riskLayers);
+  async createReport(payload) {
+    const inRisk = Boolean(titikRawanTerdekat(payload.latitude, payload.longitude)?.dekat);
     const record = {
       location_name: payload.location_name,
       latitude: payload.latitude,
@@ -243,8 +242,7 @@ export const DataService = {
           description: payload.description || '',
           photo_file_name: payload.photo_file_name || '',
           report_ticket: payload.report_ticket || '',
-          turnstile_token: payload.turnstile_token || '',
-          in_risk_zone: inRisk
+          turnstile_token: payload.turnstile_token || ''
         })
       });
       const json = await res.json();
@@ -462,7 +460,7 @@ export const DataService = {
 
   resetLocalSimulation() {
     safeSet(STORAGE_KEYS.REPORTS, getLocalMockReports());
-    safeSet(STORAGE_KEYS.RISK_LAYERS, getDefaultRiskLayers());
+    safeSet(STORAGE_KEYS.RISK_LAYERS, []);
     safeSet(STORAGE_KEYS.VOTES, {});
   },
 

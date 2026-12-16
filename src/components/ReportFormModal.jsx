@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Megaphone, LocateFixed, MapPin, AlertTriangle, Send, ShieldAlert } from 'lucide-react';
-import { checkPointInRiskZones } from '../lib/geo';
+import { titikRawanTerdekat } from '../lib/geo';
 import { compressImageFile } from '../lib/imageCompress';
 import TurnstileWidget from './TurnstileWidget';
 
@@ -19,7 +19,6 @@ function isInPalembangBounds(lat, lng) {
 export default function ReportFormModal({
   isOpen,
   pickedCoords,
-  riskLayers,
   isOnline = true,
   requireVerification = false,
   onClose,
@@ -53,7 +52,7 @@ export default function ReportFormModal({
   const numLng = parseFloat(lng);
   const hasCoords = lat !== '' && lng !== '' && !Number.isNaN(numLat) && !Number.isNaN(numLng);
   const coordsOutOfBounds = hasCoords && !isInPalembangBounds(numLat, numLng);
-  const inRiskZone = hasCoords && !coordsOutOfBounds && checkPointInRiskZones(numLat, numLng, riskLayers);
+  const titikDekat = hasCoords && !coordsOutOfBounds ? titikRawanTerdekat(numLat, numLng) : null;
   // Saat offline laporan masuk antrean, verifikasi dilakukan ketika dikirim
   const needsToken = requireVerification && isOnline;
   const selectedDepth = DEPTH_CHOICES.find((d) => d.id === depthCategory) || null;
@@ -221,10 +220,10 @@ export default function ReportFormModal({
                 Koordinat di luar area Kota Palembang. Silakan pilih titik di dalam peta Palembang.
               </div>
             )}
-            {inRiskZone && (
+            {titikDekat?.dekat && (
               <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                <span>Terdeteksi: Berada di zona rawan historis (ilustratif)</span>
+                <span>Dekat titik rawan: {titikDekat.name}</span>
               </div>
             )}
           </div>

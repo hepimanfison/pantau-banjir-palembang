@@ -199,10 +199,9 @@ export default function App() {
         photo_file_name: photo?.fileName || '',
         report_ticket: photo?.reportTicket || '',
         turnstile_token: photo ? '' : turnstileToken
-      },
-      riskLayers
+      }
     );
-  }, [riskLayers]);
+  }, []);
 
   const sendQueuedReport = useCallback(async (item, turnstileToken = '') => {
     setIsSyncingQueue(true);
@@ -356,11 +355,9 @@ export default function App() {
       setSelectedReportId(created.id);
       setFlyTarget({ lat: created.latitude, lng: created.longitude, zoom: 15, ts: Date.now() });
       showToast(
-        created.in_risk_zone
-          ? 'Laporan terkirim! Lokasi berada di Zona Rawan Banjir Historis.'
-          : form.photoBlob
-            ? 'Laporan terkirim! Foto tampil setelah ditinjau pengelola.'
-            : 'Laporan banjir berhasil dikirim!',
+        form.photoBlob
+          ? 'Laporan terkirim! Foto tampil setelah ditinjau pengelola.'
+          : 'Laporan banjir berhasil dikirim!',
         'success'
       );
     } catch (err) {
@@ -913,7 +910,7 @@ export default function App() {
             {[
               { key: 'reports', label: 'Titik Laporan Banjir Warga', dot: 'bg-red-500 rounded-full' },
               { key: 'hotspots', label: `${HISTORICAL_HOTSPOTS.length} Titik Rawan Banjir`, dot: 'bg-amber-400 rounded-full' },
-              { key: 'risk', label: 'Zona Rawan (Ilustratif)', dot: 'bg-orange-400 rounded-sm' },
+              ...(riskLayers.length ? [{ key: 'risk', label: 'Layer Risiko dari Pengelola', dot: 'bg-orange-400 rounded-sm' }] : []),
               { key: 'facilities', label: 'Faskes & Posko Evakuasi', dot: 'bg-emerald-600 rounded-sm' },
               { key: 'rivers', label: 'Jaringan Sungai & Kanal', dot: 'bg-sky-500 h-1 rounded-full' }
             ].map((item) => (
@@ -1025,7 +1022,6 @@ export default function App() {
         <ProximityRiskCard
           userLocation={userLocation}
           reports={reports}
-          riskLayers={riskLayers}
           isSimMode={isSimMode}
           simDuration={simDuration}
           simIntensity={simIntensity}
@@ -1070,7 +1066,6 @@ export default function App() {
         requireVerification={isSupabaseConfigured}
         isOpen={reportModalOpen}
         pickedCoords={pickedCoords}
-        riskLayers={riskLayers}
         onClose={() => setReportModalOpen(false)}
         onStartPickOnMap={() => { if (liteMode) { setLiteMode(false); saveLiteMode(false); } setPickPurpose('report'); setReportModalOpen(false); setIsPickMode(true); }}
         onSubmitReport={handleSubmitReport}

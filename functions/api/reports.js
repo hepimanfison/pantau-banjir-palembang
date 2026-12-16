@@ -10,6 +10,7 @@
  * - Foto hanya diterima melalui photo_file_name sah dari /api/upload-photo yang terverifikasi ada & belum dipakai
  */
 
+import { titikRawanTerdekat } from '../../src/lib/potensiBanjir.js';
 import {
   hmacSha256Hex,
   verifyTurnstileStrict,
@@ -191,7 +192,8 @@ export async function onRequest(context) {
       }
 
       const description = String(body.description || '').trim().slice(0, 500);
-      const inRiskZone = Boolean(body.in_risk_zone);
+      // Dihitung di server: laporan berada <= 500 m dari titik rawan yang terdata
+      const inRiskZone = Boolean(titikRawanTerdekat(lat, lng)?.dekat);
       const expiresAt = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString();
 
       const record = {

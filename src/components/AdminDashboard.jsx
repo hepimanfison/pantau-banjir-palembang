@@ -93,7 +93,7 @@ export default function AdminDashboard({
   }, [reports, search, statusFilter]);
 
   const handleExportCSV = () => {
-    const headers = ['ID', 'Waktu', 'Lokasi', 'Latitude', 'Longitude', 'Keparahan', 'Tinggi Air (cm)', 'Status', 'Terverifikasi', 'Zona Rawan', 'Masih Banjir', 'Sudah Surut', 'Deskripsi'];
+    const headers = ['ID', 'Waktu', 'Lokasi', 'Latitude', 'Longitude', 'Keparahan', 'Tinggi Air (cm)', 'Status', 'Terverifikasi', 'Dekat Titik Rawan', 'Masih Banjir', 'Sudah Surut', 'Deskripsi'];
     const rows = [headers.join(',')];
     reports.forEach((r) => {
       rows.push([
@@ -305,7 +305,7 @@ export default function AdminDashboard({
                         <td className="py-3 px-4">
                           <div className="font-bold text-slate-900">{rep.location_name}</div>
                           <div className="flex gap-1 mt-1">
-                            {rep.in_risk_zone && <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold">Zona Rawan</span>}
+                            {rep.in_risk_zone && <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold">Dekat titik rawan</span>}
                             {rep.is_verified && <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[10px] font-semibold">Terverifikasi</span>}
                           </div>
                           {photos[rep.id] && (
