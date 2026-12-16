@@ -34,6 +34,7 @@ export default function FloodMap({
   simIntensity,
   musiHighTide,
   forecastRainMm,
+  upcomingPeak,
   weatherAgeMinutes,
   onSelectReport,
   onMapPick,
@@ -185,8 +186,8 @@ export default function FloodMap({
 
     HISTORICAL_HOTSPOTS.forEach((hs) => {
       const evalRes = isSimMode
-        ? evaluateHotspotRisk(hs, simDuration, simIntensity, musiHighTide, 0, null)
-        : evaluateHotspotRisk(hs, null, null, false, weatherAgeMinutes, forecastRainMm);
+        ? evaluateHotspotRisk(hs, simDuration, simIntensity, musiHighTide, 0, null, null)
+        : evaluateHotspotRisk(hs, null, null, false, weatherAgeMinutes, forecastRainMm, upcomingPeak);
 
       const passability = getHotspotPassability(hs.estDepthCm, evalRes.level);
       const gmaps = getGoogleMapsDirectionsUrl(null, null, hs.lat, hs.lng, hs.name);
@@ -205,11 +206,15 @@ export default function FloodMap({
         ? '<span style="font-size:9px;font-weight:800;padding:2px 6px;border-radius:999px;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;">SIMULASI</span>'
         : '<span style="font-size:9px;font-weight:700;padding:2px 6px;border-radius:999px;background:#f1f5f9;color:#475569;">Prakiraan Terkini</span>';
 
+      const uLabel = evalRes.unitLabel || '1 jam';
       const tidalNote = isSimMode && hs.tidalSensitive && musiHighTide
-        ? ` (${hs.thresholdMm} → ${evalRes.effectiveThreshold} mm saat pasang Musi)`
+        ? ` (termasuk faktor pasang Musi)`
+        : '';
+      const upcomingNote = !isSimMode && evalRes.level === 'upcoming' && evalRes.upcomingPeak
+        ? ` • Puncak 3–12 jam: ~${evalRes.upcomingPeak.peakMm} mm/jam (${evalRes.upcomingPeak.peakHour})`
         : '';
       const compareLine = evalRes.totalRainMm !== null
-        ? `${isSimMode ? 'Simulasi' : 'Prakiraan 1 jam'} ${evalRes.totalRainMm} mm vs ambang ${evalRes.effectiveThreshold} mm/1 jam${tidalNote}`
+        ? `${isSimMode ? `Simulasi ${uLabel}` : 'Prakiraan 1 jam'}: ${evalRes.totalRainMm} mm vs ambang ${evalRes.effectiveThreshold} mm/${uLabel}${tidalNote}${upcomingNote}`
         : `Data cuaca tidak tersedia (ambang model: ${evalRes.effectiveThreshold} mm/1 jam)`;
 
       marker.bindPopup(`
@@ -246,7 +251,7 @@ export default function FloodMap({
       });
       marker.addTo(grp);
     });
-  }, [isSimMode, simDuration, simIntensity, musiHighTide, forecastRainMm, weatherAgeMinutes]);
+  }, [isSimMode, simDuration, simIntensity, musiHighTide, forecastRainMm, upcomingPeak, weatherAgeMinutes]);
 
   useEffect(() => {
     const grp = groupsRef.current.reports;

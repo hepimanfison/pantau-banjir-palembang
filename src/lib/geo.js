@@ -186,14 +186,30 @@ export function getForecastLevel({ rainMm, thresholdMm, ageMinutes }) {
  * Evaluasi status indikatif suatu titik historis berdasarkan akumulasi hujan dan umur data.
  * Memisahkan mode 'terkini' (pakai prakiraan) vs 'simulasi' (pakai skenario pengguna).
  */
-export function evaluateHotspotRisk(hotspot, durationHours, intensityMmPerHour, musiHighTide, ageMinutes = 0, explicitRainMm = null) {
+export function evaluateHotspotRisk(
+  hotspot,
+  durationHours,
+  intensityMmPerHour,
+  musiHighTide,
+  ageMinutes = 0,
+  explicitRainMm = null,
+  upcomingPeak = null
+) {
+  const isSim = explicitRainMm === null && isValidNum(durationHours) && isValidNum(intensityMmPerHour);
+  const simDur = isSim ? Math.max(1, Number(durationHours)) : 1;
   const totalRainMm = explicitRainMm !== null
     ? explicitRainMm
-    : (isValidNum(durationHours) && isValidNum(intensityMmPerHour) ? Number((durationHours * intensityMmPerHour).toFixed(1)) : null);
+    : (isSim ? Number((simDur * intensityMmPerHour).toFixed(1)) : null);
 
-  const effectiveThreshold = hotspot.tidalSensitive && musiHighTide
+  const base1hThreshold = hotspot.tidalSensitive && musiHighTide
     ? Math.round(hotspot.thresholdMm * 0.72)
     : hotspot.thresholdMm;
+
+  // Samakan satuan perbandingan: bila simulasi > 1 jam, skalakan ambang akumulasi N jam
+  // (kurva IDF sederhana: 1 jam = 1.0x, 2 jam = 1.6x, 3 jam = 2.1x) agar mm/N jam dibandingkan dengan mm/N jam
+  const durationScale = simDur === 1 ? 1 : 1 + (simDur - 1) * 0.6;
+  const effectiveThreshold = isSim ? Math.round(base1hThreshold * durationScale) : base1hThreshold;
+  const unitLabel = isSim ? `${simDur} jam` : '1 jam';
 
   const forecastLevel = getForecastLevel({
     rainMm: totalRainMm,
@@ -209,6 +225,8 @@ export function evaluateHotspotRisk(hotspot, durationHours, intensityMmPerHour, 
       color: '#64748b',
       bgClass: 'bg-slate-200 text-slate-700',
       effectiveThreshold,
+      base1hThreshold,
+      unitLabel,
       totalRainMm: null
     };
   }
@@ -220,6 +238,8 @@ export function evaluateHotspotRisk(hotspot, durationHours, intensityMmPerHour, 
       color: '#ef4444',
       bgClass: 'bg-red-500 text-white',
       effectiveThreshold,
+      base1hThreshold,
+      unitLabel,
       totalRainMm
     };
   }
@@ -231,9 +251,31 @@ export function evaluateHotspotRisk(hotspot, durationHours, intensityMmPerHour, 
       color: '#f59e0b',
       bgClass: 'bg-amber-400 text-slate-900',
       effectiveThreshold,
+      base1hThreshold,
+      unitLabel,
       totalRainMm
     };
   }
+
+  // Mode terkini: cek puncak hujan 3–12 jam ke depan agar titik tidak tampak hijau polos saat hujan diprakirakan siang/malam
+  if (!isSim && upcomingPeak && Number.isFinite(upcomingPeak.peakMm)) {
+    const peakHit = upcomingPeak.peakMm >= base1hThreshold * 0.5 || upcomingPeak.max3hSum >= base1hThreshold * 0.65 || (upcomingPeak.peakMm >= 5 && upcomingPeak.peakProb >= 70);
+    if (peakHit) {
+      return {
+        level: 'upcoming',
+        forecastLevel: 'nanti',
+        label: `Nanti (${upcomingPeak.peakHour})`,
+        color: '#6366f1',
+        bgClass: 'bg-indigo-100 text-indigo-800 border border-indigo-300',
+        effectiveThreshold,
+        base1hThreshold,
+        unitLabel,
+        totalRainMm,
+        upcomingPeak
+      };
+    }
+  }
+
   return {
     level: 'safe',
     forecastLevel,
@@ -241,6 +283,8 @@ export function evaluateHotspotRisk(hotspot, durationHours, intensityMmPerHour, 
     color: '#10b981',
     bgClass: 'bg-emerald-500 text-white',
     effectiveThreshold,
+    base1hThreshold,
+    unitLabel,
     totalRainMm
   };
 }
@@ -514,6 +558,14 @@ export function getHotspotPassability(estDepthCm, level) {
       shortLabel: 'Tetap cek kondisi jalan',
       badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
       dotColor: '#10b981'
+    };
+  }
+  if (level === 'upcoming') {
+    return {
+      label: 'Pantau hujan nanti — tetap cek kondisi jalan',
+      shortLabel: 'Pantau hujan nanti',
+      badgeClass: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+      dotColor: '#6366f1'
     };
   }
   if (level === 'watch') {

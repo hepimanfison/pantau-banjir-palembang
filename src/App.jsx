@@ -270,15 +270,15 @@ export default function App() {
   const hotspotEvaluations = useMemo(() => {
     return HISTORICAL_HOTSPOTS.map((hs) => {
       const evalRes = isSimMode
-        ? evaluateHotspotRisk(hs, simDuration, simIntensity, musiHighTide, 0, null)
-        : evaluateHotspotRisk(hs, null, null, false, weatherAgeMinutes, forecastRain1h);
+        ? evaluateHotspotRisk(hs, simDuration, simIntensity, musiHighTide, 0, null, null)
+        : evaluateHotspotRisk(hs, null, null, false, weatherAgeMinutes, forecastRain1h, weather.upcomingPeak);
       const passability = getHotspotPassability(hs.estDepthCm, evalRes.level);
       return { ...hs, eval: evalRes, passability };
     }).sort((a, b) => {
-      const rank = { flood: 0, watch: 1, safe: 2, unavailable: 3 };
+      const rank = { flood: 0, watch: 1, upcoming: 2, safe: 3, unavailable: 4 };
       return (rank[a.eval.level] ?? 9) - (rank[b.eval.level] ?? 9);
     });
-  }, [isSimMode, simDuration, simIntensity, musiHighTide, weatherAgeMinutes, forecastRain1h]);
+  }, [isSimMode, simDuration, simIntensity, musiHighTide, weatherAgeMinutes, forecastRain1h, weather.upcomingPeak]);
 
   const hotspotSummary = useMemo(() => ({
     flood: hotspotEvaluations.filter((h) => h.eval.level === 'flood').length,
@@ -498,6 +498,7 @@ export default function App() {
           simIntensity={simIntensity}
           musiHighTide={musiHighTide}
           forecastRainMm={forecastRain1h}
+          upcomingPeak={weather.upcomingPeak}
           weatherAgeMinutes={weatherAgeMinutes}
           onOpenAbout={() => setAboutModalOpen(true)}
           onSelectReport={handleSelectReport}
@@ -602,7 +603,7 @@ export default function App() {
               type="button"
               onClick={() => setSidebarOpenMobile((o) => !o)}
               aria-label="Buka atau tutup daftar lokasi"
-              className="lg:hidden p-2 rounded-xl bg-slate-100 text-slate-700"
+              className="lg:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-slate-100 text-slate-700"
             >
               <PanelLeft className="w-4 h-4" />
             </button>
@@ -668,56 +669,56 @@ export default function App() {
               <span className={`text-xs font-bold ${weatherAlert.headerText}`}>{weatherAlert.shortLabel}</span>
             </div>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 overflow-x-auto max-w-full py-0.5">
             <button
               type="button"
               onClick={toggleLiteMode}
               title={liteMode ? 'Kembali ke tampilan peta interaktif' : 'Mode Hemat Data: tampilan daftar tanpa memuat tile peta untuk sinyal lemah'}
               aria-label={liteMode ? 'Buka Tampilan Peta' : 'Aktifkan Mode Hemat Data'}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition shrink-0 ${
+              className={`min-h-[44px] sm:min-h-[36px] flex items-center gap-1.5 px-2.5 py-2 sm:py-1.5 rounded-xl border text-[11px] sm:text-xs font-semibold transition shrink-0 ${
                 liteMode
                   ? 'bg-blue-600 hover:bg-blue-700 border-blue-700 text-white'
                   : 'bg-amber-50 hover:bg-amber-100 border-amber-200 text-amber-900'
               }`}
             >
-              {liteMode ? <MapIcon className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5 text-amber-700" />}
-              <span className="hidden sm:inline">{liteMode ? 'Buka Peta' : 'Hemat Data'}</span>
+              {liteMode ? <MapIcon className="w-3.5 h-3.5 shrink-0" /> : <WifiOff className="w-3.5 h-3.5 text-amber-700 shrink-0" />}
+              <span>{liteMode ? 'Peta' : 'Hemat'}<span className="hidden sm:inline">{liteMode ? '' : ' Data'}</span></span>
             </button>
             <button
               type="button"
               onClick={() => setTelegramModalOpen(true)}
               aria-label="Notifikasi Banjir via Telegram"
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 text-xs font-semibold transition shrink-0"
+              className="min-h-[44px] sm:min-h-[36px] flex items-center gap-1.5 px-2.5 py-2 sm:py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 text-[11px] sm:text-xs font-semibold transition shrink-0"
             >
-              <Bell className="w-3.5 h-3.5 text-sky-600" />
-              <span className="hidden sm:inline">Notifikasi</span>
+              <Bell className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+              <span>Notif<span className="hidden sm:inline">ikasi</span></span>
             </button>
             <button
               type="button"
               onClick={() => setHealthModalOpen(true)}
               aria-label="Panduan Kesehatan Pascabanjir"
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-semibold transition shrink-0"
+              className="min-h-[44px] sm:min-h-[36px] flex items-center gap-1.5 px-2.5 py-2 sm:py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[11px] sm:text-xs font-semibold transition shrink-0"
             >
-              <HeartPulse className="w-3.5 h-3.5 text-emerald-600" />
-              <span className="hidden sm:inline">Kesehatan</span>
+              <HeartPulse className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span>Kesehatan</span>
             </button>
             <button
               type="button"
               onClick={() => setArchiveModalOpen(true)}
               aria-label="Arsip Kejadian dan CSV Terbuka"
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-xs font-semibold transition shrink-0"
+              className="min-h-[44px] sm:min-h-[36px] flex items-center gap-1.5 px-2.5 py-2 sm:py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[11px] sm:text-xs font-semibold transition shrink-0"
             >
-              <Archive className="w-3.5 h-3.5 text-indigo-600" />
-              <span className="hidden sm:inline">Arsip</span>
+              <Archive className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+              <span>Arsip</span>
             </button>
             <button
               type="button"
               onClick={() => setAboutModalOpen(true)}
               aria-label="Tentang dan Metode"
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition shrink-0"
+              className="min-h-[44px] sm:min-h-[36px] flex items-center gap-1.5 px-2.5 py-2 sm:py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] sm:text-xs font-semibold transition shrink-0"
             >
-              <Info className="w-3.5 h-3.5 text-blue-600" />
-              <span className="hidden sm:inline">Tentang &amp; Metode</span>
+              <Info className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+              <span>Tentang<span className="hidden sm:inline"> &amp; Metode</span></span>
             </button>
           </div>
         </div>
@@ -789,7 +790,7 @@ export default function App() {
                       <Car className="w-2.5 h-2.5" />
                       {hs.passability.shortLabel}
                     </span>
-                    <span className="text-slate-400">{hs.sitajirCctv ? 'CCTV • ' : ''}Ambang: {hs.eval.effectiveThreshold} mm/1 jam</span>
+                    <span className="text-slate-400">{hs.sitajirCctv ? 'CCTV • ' : ''}Ambang: {hs.eval.effectiveThreshold} mm/{hs.eval.unitLabel || '1 jam'}</span>
                   </div>
                 </button>
                 ))}

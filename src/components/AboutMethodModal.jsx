@@ -1,7 +1,16 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { X, Info, ShieldAlert, Database, HelpCircle, Lock, Phone } from 'lucide-react';
 
 export default function AboutMethodModal({ isOpen, onClose }) {
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') onClose?.();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   return (
@@ -48,7 +57,7 @@ export default function AboutMethodModal({ isOpen, onClose }) {
                 <strong>Prakiraan Cuaca (Open-Meteo):</strong> Menggunakan model prakiraan cuaca numerik untuk koordinat Palembang (bukan alat pengukur hujan fisik di jalan). Dianggap kedaluwarsa jika berumur lebih dari 180 menit.
               </li>
               <li>
-                <strong>Peringatan Dini Cuaca (BMKG):</strong> Diambil dari feed resmi CAP Nowcast BMKG Sumatera Selatan melalui proxy cache 5 menit.
+                <strong>Peringatan Dini Cuaca (BMKG):</strong> Diambil dari feed resmi CAP Nowcast BMKG Sumatera Selatan melalui sinkronisasi berkala setiap 15 menit (cache server).
               </li>
               <li>
                 <strong>11 Titik Rawan:</strong> Mengacu pada daftar 11 titik prioritas penanganan genangan di Kota Palembang. Angka ambang hujan (25–48 mm/jam) merupakan <em>perkiraan pengembang, belum divalidasi</em> terhadap pengukuran lapangan resmi.
@@ -122,7 +131,10 @@ export default function AboutMethodModal({ isOpen, onClose }) {
               Privasi &amp; Koreksi Data
             </h3>
             <p>
-              Aplikasi ini tidak meminta nama, NIK, atau nomor telepon untuk mengirim laporan atau memakai fitur <em>Cek Sekitar Saya</em> (perhitungan jarak 2 km dilakukan langsung di browser Anda).
+              Aplikasi ini tidak meminta nama, NIK, atau nomor telepon untuk mengirim laporan di web atau memakai fitur <em>Cek Sekitar Saya</em> (perhitungan jarak 2 km dilakukan langsung di browser Anda).
+            </p>
+            <p>
+              <strong>Data Notifikasi &amp; Laporan Bot Telegram:</strong> Jika Anda mendaftar notifikasi Telegram, sistem menyimpan <code>telegram_chat_id</code>, nama depan akun Telegram, label lokasi, radius pantauan (1/2/5 km), dan koordinat yang dibulatkan sekitar ~100 m (bukan alamat rumah persis). Jika Anda mengirim laporan lewat <code>/lapor</code>, ID chat di-hash satu arah (HMAC-SHA256) hanya untuk batas anti-spam 5 laporan/jam. Anda dapat menghapus seluruh data langganan kapan saja dengan mengetik <code>/hapus_semua</code> di bot Telegram.
             </p>
             <p className="bg-slate-50 border border-slate-200 rounded-xl p-2.5">
               <strong>Kontak koreksi &amp; penghapusan laporan:</strong>{' '}

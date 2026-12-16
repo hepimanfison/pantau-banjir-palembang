@@ -9,6 +9,7 @@ export function buildUnavailableWeather() {
     todayMm: null,
     hourlyForecastMm: [null, null, null],
     rainWindow: null,
+    upcomingPeak: null,
     dailyDates: [],
     dailyRainMm: [],
     bmkgAlerts: [],
@@ -23,6 +24,8 @@ export function getWeatherAgeMinutes(weather) {
   return Math.max(0, Math.floor((Date.now() - weather.fetchedAtMs) / 60000));
 }
 
+// Kategori curah hujan harian mengacu standar BMKG (iklim.bmkg.go.id):
+// > 100 mm/hari: Sangat Lebat | 50–100 mm/hari: Lebat | 20–50 mm/hari: Sedang | 0.5–20 mm/hari: Ringan
 export function getWeatherAlertStatus(todayMm, source = 'live') {
   if (source !== 'live' || todayMm === null || !Number.isFinite(todayMm)) {
     return {
@@ -33,26 +36,44 @@ export function getWeatherAlertStatus(todayMm, source = 'live') {
       headerText: 'text-slate-700'
     };
   }
-  if (todayMm > 20) {
+  if (todayMm > 100) {
     return {
-      label: 'Potensi hujan lebat hari ini',
+      label: 'Potensi hujan sangat lebat hari ini (>100 mm/hari, standar BMKG)',
+      shortLabel: 'Hujan Sangat Lebat',
+      classes: 'bg-red-50 text-red-700 border-red-200',
+      headerBox: 'bg-red-50 border-red-100',
+      headerText: 'text-red-700'
+    };
+  }
+  if (todayMm >= 50) {
+    return {
+      label: 'Potensi hujan lebat hari ini (50–100 mm/hari, standar BMKG)',
       shortLabel: 'Potensi Hujan Lebat',
       classes: 'bg-red-50 text-red-700 border-red-200',
       headerBox: 'bg-red-50 border-red-100',
       headerText: 'text-red-700'
     };
   }
-  if (todayMm >= 5) {
+  if (todayMm >= 20) {
     return {
-      label: 'Waspada hujan sedang',
+      label: 'Potensi hujan sedang hari ini (20–50 mm/hari, standar BMKG)',
       shortLabel: 'Potensi Hujan Sedang',
       classes: 'bg-amber-50 text-amber-800 border-amber-200',
       headerBox: 'bg-amber-50 border-amber-100',
       headerText: 'text-amber-700'
     };
   }
+  if (todayMm >= 0.5) {
+    return {
+      label: 'Potensi hujan ringan hari ini (0,5–20 mm/hari, standar BMKG)',
+      shortLabel: 'Potensi Hujan Ringan',
+      classes: 'bg-sky-50 text-sky-800 border-sky-200',
+      headerBox: 'bg-sky-50 border-sky-100',
+      headerText: 'text-sky-700'
+    };
+  }
   return {
-    label: 'Belum ada indikasi hujan lebat',
+    label: 'Belum ada indikasi hujan bermakna hari ini',
     shortLabel: 'Prakiraan Ringan',
     classes: 'bg-emerald-50 text-emerald-700 border-emerald-200',
     headerBox: 'bg-emerald-50 border-emerald-100',
@@ -133,6 +154,7 @@ export async function fetchLiveWeatherAndAlerts() {
     let prob3h = null;
     let hourlyForecastMm = [null, null, null];
     let rainWindow = null;
+    let upcomingPeak = null;
     if (Array.isArray(data?.hourly?.time)) {
       const hourPrefix = new Date()
         .toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' })
@@ -161,6 +183,44 @@ export async function fetchLiveWeatherAndAlerts() {
         });
       }
       rainWindow = computeTodayRainWindow(data.hourly, todayStr, hourPrefix);
+      // Puncak hujan 1–12 jam ke depan (untuk status "Nanti" pada 11 titik rawan)
+      if (Array.isArray(data.hourly.precipitation)) {
+        const next12 = [];
+        for (let offset = 1; offset <= 12; offset++) {
+          const i = idx + offset;
+          if (i >= data.hourly.time.length) break;
+          const mm = Number(data.hourly.precipitation[i] ?? 0);
+          const prob = Number(data.hourly.precipitation_probability?.[i] ?? 0);
+          next12.push({
+            time: data.hourly.time[i],
+            hourLabel: `${String(data.hourly.time[i]).slice(11, 13)}.00 WIB`,
+            mm: Number.isFinite(mm) ? mm : 0,
+            prob: Number.isFinite(prob) ? prob : 0
+          });
+        }
+        if (next12.length) {
+          let best = next12[0];
+          for (const h of next12) {
+            if (h.mm > best.mm) best = h;
+          }
+          let max3hSum = 0;
+          let max3hStart = next12[0].hourLabel;
+          for (let j = 0; j < next12.length; j++) {
+            const sum3 = next12.slice(j, j + 3).reduce((acc, x) => acc + x.mm, 0);
+            if (sum3 > max3hSum) {
+              max3hSum = sum3;
+              max3hStart = next12[j].hourLabel;
+            }
+          }
+          upcomingPeak = {
+            peakMm: Number(best.mm.toFixed(1)),
+            peakHour: best.hourLabel,
+            peakProb: Math.round(best.prob),
+            max3hSum: Number(max3hSum.toFixed(1)),
+            max3hStart
+          };
+        }
+      }
     }
 
     const allDates = data?.daily?.time ?? [];
@@ -185,6 +245,7 @@ export async function fetchLiveWeatherAndAlerts() {
     weather.todayMm = todayMm;
     weather.hourlyForecastMm = hourlyForecastMm;
     weather.rainWindow = rainWindow;
+    weather.upcomingPeak = upcomingPeak;
     weather.dailyDates = dailyDates;
     weather.dailyRainMm = dailyRainMm;
     weather.fetchedAtMs = nowMs;

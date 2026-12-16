@@ -67,6 +67,15 @@ export default function ArchiveModal({ isOpen, onClose, onToast }) {
     }
   }, [isOpen, days]);
 
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') onClose?.();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   const stats = useMemo(() => {
     const locMap = new Map();
     let maxDepth = 0;
@@ -301,7 +310,7 @@ export default function ArchiveModal({ isOpen, onClose, onToast }) {
                 <BarChart3 className="w-4 h-4 text-blue-600" />
                 Titik Paling Sering Dilaporkan (Top 8)
               </h3>
-              <span className="text-[10px] text-slate-400">Untuk membantu validasi ambang rawan (A4)</span>
+              <span className="text-[10px] text-slate-400">Membantu evaluasi titik rawan genangan dari waktu ke waktu</span>
             </div>
 
             {loading ? (
