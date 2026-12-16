@@ -1,26 +1,23 @@
 /**
- * Cloudflare Pages Function: Proxy & Edge Cache untuk Data Terbuka BMKG
- * - GET /api/bmkg?type=alerts              -> Peringatan Dini Cuaca (CAP RSS + detail CAP XML) wilayah Sumatera Selatan / Kota Palembang
- * - GET /api/bmkg?type=forecast&adm4=...   -> Prakiraan cuaca 3 hari tingkat kelurahan (default Palembang 16.71.01.1001)
- *
- * V2.21:
- * - Normalized Cloudflare Edge Cache keys (fresh 10 menit + stale fallback 60 menit)
- * - Upstream cf.cacheTtl agar IP Cloudflare Edge tidak memicu BMKG HTTP 429
- * - Otomatis menyajikan stale cache saat BMKG rate-limit (429/5xx)
+ * Cloudflare Pages Function: Proxy & Sync Cache untuk Data Terbuka BMKG
+ * - GET  /api/bmkg?type=alerts  -> Membaca snapshot BMKG CAP terbaru dari Supabase (disinkronkan tiap 15 menit via GitHub Actions),
+ *                                  dicache 2 menit di Cloudflare Edge, bebas dari BMKG HTTP 429 pada IP Cloudflare.
+ * - POST /api/bmkg              -> Endpoint internal (Authorization: Bearer CRON_SECRET) yang menerima RSS XML + detail CAP XML
+ *                                  dari GitHub Actions runner, mem-parsing poligon Palembang, dan menyimpan ke tabel bmkg_alert_cache.
  */
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
   'Content-Type': 'application/json; charset=utf-8'
 };
 
 const BMKG_HEADERS = {
-  'User-Agent': 'Mozilla/5.0 (compatible; PantauBanjirPalembang/2.21; +https://pantau-banjir-palembang.pages.dev)',
+  'User-Agent': 'Mozilla/5.0 (compatible; PantauBanjirPalembang/2.22; +https://pantau-banjir-palembang.pages.dev)',
   Accept: 'application/rss+xml, application/xml, text/xml, application/json, */*'
 };
 
-// Poligon kasar batas administrasi Kota Palembang [lat, lng] untuk cek irisan CAP polygon (CAP memakai urutan lat,lon)
 const PALEMBANG_BOUNDARY_POLY = [
   [-2.885, 104.645],
   [-2.865, 104.760],
@@ -33,14 +30,37 @@ const PALEMBANG_BOUNDARY_POLY = [
 ];
 
 const PALEMBANG_SAMPLE_POINTS = [
-  [-2.9761, 104.7754], // Pusat Palembang / Ampera
-  [-2.9480, 104.7320], // Simpang Polda / Km 5
-  [-2.9150, 104.7100], // Alang-Alang Lebar / Sukarami
-  [-2.9580, 104.8250], // Kalidoni / Pusri
-  [-3.0250, 104.7900], // Plaju / Jakabaring
-  [-3.0150, 104.7250], // Kertapati
-  [-2.9900, 104.6850]  // Gandus
+  [-2.9761, 104.7754],
+  [-2.9480, 104.7320],
+  [-2.9150, 104.7100],
+  [-2.9580, 104.8250],
+  [-3.0250, 104.7900],
+  [-3.0150, 104.7250],
+  [-2.9900, 104.6850]
 ];
+
+async function supabaseRest(env, path, { method = 'GET', body, prefer } = {}) {
+  const baseUrl = env?.SUPABASE_URL || env?.VITE_SUPABASE_URL;
+  const serviceKey = env?.SUPABASE_SERVICE_ROLE_KEY;
+  if (!baseUrl || !serviceKey) return null;
+  const headers = {
+    apikey: serviceKey,
+    'Content-Type': 'application/json'
+  };
+  if (!serviceKey.startsWith('sb_secret_')) {
+    headers.Authorization = `Bearer ${serviceKey}`;
+  }
+  if (prefer) headers.Prefer = prefer;
+
+  const res = await fetch(`${baseUrl}/rest/v1/${path}`, {
+    method,
+    headers,
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`Supabase ${res.status}: ${text}`);
+  return text ? JSON.parse(text) : null;
+}
 
 function extractXmlTag(xml, tag) {
   const re = new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'i');
@@ -128,7 +148,7 @@ function parseSumselAlerts(rssXml) {
   return items;
 }
 
-async function enrichAlertWithCapDetail(item) {
+function parseCapDetailXml(item, capXml, detailUrl) {
   const fallbackAffects = `${item.title || ''} ${item.description || ''}`.toLowerCase().includes('palembang');
   const base = {
     title: item.title,
@@ -145,13 +165,69 @@ async function enrichAlertWithCapDetail(item) {
     is_cancelled: false
   };
 
-  if (!item.link || !item.link.includes('bmkg.go.id')) {
-    return base;
+  if (!capXml || !capXml.includes('<alert')) return base;
+
+  const msgType = extractXmlTag(capXml, 'msgType').toLowerCase();
+  if (msgType === 'cancel') {
+    return { ...base, is_cancelled: true };
   }
 
-  const detailUrl = item.link.endsWith('.xml')
+  const effective = extractXmlTag(capXml, 'effective') || null;
+  const onset = extractXmlTag(capXml, 'onset') || null;
+  const expires = extractXmlTag(capXml, 'expires') || null;
+  if (expires) {
+    const expMs = Date.parse(expires);
+    if (Number.isFinite(expMs) && expMs <= Date.now()) {
+      return { ...base, expires, is_expired: true };
+    }
+  }
+
+  const capHeadline = extractXmlTag(capXml, 'headline');
+  const capDescription = extractXmlTag(capXml, 'description');
+  const capWeb = extractXmlTag(capXml, 'web');
+  const areaDescs = extractAllXmlTags(capXml, 'areaDesc');
+  const polygons = extractAllXmlTags(capXml, 'polygon');
+
+  let polygonHit = false;
+  for (const polyStr of polygons) {
+    const parsedPoly = parseCapPolygon(polyStr);
+    if (polygonsIntersectPalembang(parsedPoly)) {
+      polygonHit = true;
+      break;
+    }
+  }
+
+  const areaText = areaDescs.join(', ');
+  const areaTextHit = areaText.toLowerCase().includes('palembang');
+  const affectsPalembang = polygons.length > 0 ? (polygonHit || areaTextHit) : fallbackAffects;
+
+  return {
+    ...base,
+    title: capHeadline || base.title,
+    description: capDescription || base.description,
+    link: capWeb || base.link,
+    detail_xml_url: detailUrl || base.link,
+    effective,
+    onset,
+    expires,
+    areaDesc: areaText,
+    affects_palembang: affectsPalembang,
+    area_match_method: polygons.length > 0 ? 'cap_polygon' : 'cap_area_text'
+  };
+}
+
+async function enrichAlertWithCapDetail(item, detailXmlMap = null) {
+  const detailUrl = item.link?.endsWith('.xml')
     ? item.link
-    : item.link.replace(/\/?$/, '_alert.xml');
+    : item.link?.replace(/\/?$/, '_alert.xml');
+
+  if (detailXmlMap && (detailXmlMap[item.link] || detailXmlMap[detailUrl])) {
+    return parseCapDetailXml(item, detailXmlMap[item.link] || detailXmlMap[detailUrl], detailUrl);
+  }
+
+  if (!item.link || !item.link.includes('bmkg.go.id')) {
+    return parseCapDetailXml(item, '', detailUrl);
+  }
 
   try {
     const ctrl = new AbortController();
@@ -162,163 +238,176 @@ async function enrichAlertWithCapDetail(item) {
       cf: { cacheTtl: 600, cacheEverything: true }
     });
     clearTimeout(timer);
-
-    if (!res.ok) return base;
+    if (!res.ok) return parseCapDetailXml(item, '', detailUrl);
     const capXml = await res.text();
-    if (!capXml.includes('<alert')) return base;
-
-    const msgType = extractXmlTag(capXml, 'msgType').toLowerCase();
-    if (msgType === 'cancel') {
-      return { ...base, is_cancelled: true };
-    }
-
-    const effective = extractXmlTag(capXml, 'effective') || null;
-    const onset = extractXmlTag(capXml, 'onset') || null;
-    const expires = extractXmlTag(capXml, 'expires') || null;
-    if (expires) {
-      const expMs = Date.parse(expires);
-      if (Number.isFinite(expMs) && expMs <= Date.now()) {
-        return { ...base, expires, is_expired: true };
-      }
-    }
-
-    const capHeadline = extractXmlTag(capXml, 'headline');
-    const capDescription = extractXmlTag(capXml, 'description');
-    const capWeb = extractXmlTag(capXml, 'web');
-    const areaDescs = extractAllXmlTags(capXml, 'areaDesc');
-    const polygons = extractAllXmlTags(capXml, 'polygon');
-
-    let polygonHit = false;
-    for (const polyStr of polygons) {
-      const parsedPoly = parseCapPolygon(polyStr);
-      if (polygonsIntersectPalembang(parsedPoly)) {
-        polygonHit = true;
-        break;
-      }
-    }
-
-    const areaText = areaDescs.join(', ');
-    const areaTextHit = areaText.toLowerCase().includes('palembang');
-    const affectsPalembang = polygons.length > 0 ? (polygonHit || areaTextHit) : fallbackAffects;
-
-    return {
-      ...base,
-      title: capHeadline || base.title,
-      description: capDescription || base.description,
-      link: capWeb || base.link,
-      detail_xml_url: detailUrl,
-      effective,
-      onset,
-      expires,
-      areaDesc: areaText,
-      affects_palembang: affectsPalembang,
-      area_match_method: polygons.length > 0 ? 'cap_polygon' : 'cap_area_text'
-    };
+    return parseCapDetailXml(item, capXml, detailUrl);
   } catch {
-    return base;
+    return parseCapDetailXml(item, '', detailUrl);
   }
 }
 
+async function buildAlertsPayloadFromRss(rssXml, detailXmlMap = null, sourceLabel = 'BMKG CAP Nowcast') {
+  const rawAlerts = parseSumselAlerts(rssXml);
+  const enriched = await Promise.all(
+    rawAlerts.slice(0, 5).map((item) => enrichAlertWithCapDetail(item, detailXmlMap))
+  );
+  const activeAlerts = enriched
+    .filter((a) => !a.is_expired && !a.is_cancelled)
+    .sort((a, b) => Number(b.affects_palembang) - Number(a.affects_palembang));
+
+  return {
+    ok: true,
+    source: sourceLabel,
+    region: 'Sumatera Selatan / Kota Palembang',
+    fetched_at: new Date().toISOString(),
+    active_count: activeAlerts.length,
+    palembang_affected_count: activeAlerts.filter((a) => a.affects_palembang).length,
+    alerts: activeAlerts
+  };
+}
+
 export async function onRequest(context) {
-  const { request } = context;
+  const { request, env } = context;
 
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
   }
 
-  const url = new URL(request.url);
-  const type = url.searchParams.get('type') === 'forecast' ? 'forecast' : 'alerts';
-  const adm4 = url.searchParams.get('adm4') || '16.71.01.1001';
-
-  // Normalized cache keys agar /api/bmkg dan /api/bmkg?type=alerts berbagi 1 cache edge
   const cache = caches.default;
-  const keySlug = type === 'forecast' ? `forecast-${encodeURIComponent(adm4)}` : 'alerts-id';
-  const freshCacheKey = new Request(`https://bmkg-edge-cache.internal/v2/${keySlug}`, { method: 'GET' });
-  const staleCacheKey = new Request(`https://bmkg-edge-cache.internal/v2/stale-${keySlug}`, { method: 'GET' });
+  const freshCacheKey = new Request('https://bmkg-edge-cache.internal/v3/alerts-id', { method: 'GET' });
 
-  const cached = await cache.match(freshCacheKey);
-  if (cached) {
-    return cached;
+  // POST /api/bmkg -> Sinkronisasi snapshot BMKG dari GitHub Actions (non-Cloudflare IP)
+  if (request.method === 'POST') {
+    const cronSecret = env?.CRON_SECRET;
+    const authHeader = request.headers.get('Authorization') || '';
+    if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
+      return new Response(JSON.stringify({ ok: false, error: 'Unauthorized' }), {
+        status: 401,
+        headers: CORS_HEADERS
+      });
+    }
+
+    try {
+      const body = await request.json();
+      const rssXml = String(body?.rssXml || '');
+      const detailXmlMap = body?.detailXmlMap && typeof body.detailXmlMap === 'object' ? body.detailXmlMap : {};
+      if (!rssXml.includes('<rss')) {
+        return new Response(JSON.stringify({ ok: false, error: 'rssXml tidak valid' }), {
+          status: 400,
+          headers: CORS_HEADERS
+        });
+      }
+
+      const payload = await buildAlertsPayloadFromRss(rssXml, detailXmlMap, 'BMKG CAP Nowcast (Synced)');
+      const nowIso = new Date().toISOString();
+
+      await supabaseRest(env, 'bmkg_alert_cache', {
+        method: 'POST',
+        prefer: 'resolution=merge-duplicates',
+        body: {
+          id: 'sumsel_alerts',
+          payload,
+          fetched_at: nowIso,
+          updated_at: nowIso
+        }
+      });
+
+      // Segarkan edge cache PoP ini juga
+      const cachedResp = new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: {
+          ...CORS_HEADERS,
+          'Cache-Control': 'public, max-age=120, s-maxage=120',
+          'X-BMKG-Cache': 'SYNC-REFRESHED'
+        }
+      });
+      context.waitUntil(cache.put(freshCacheKey, cachedResp.clone()));
+
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          synced: true,
+          active_count: payload.active_count,
+          palembang_affected_count: payload.palembang_affected_count,
+          fetched_at: nowIso
+        }),
+        { status: 200, headers: CORS_HEADERS }
+      );
+    } catch (err) {
+      return new Response(
+        JSON.stringify({ ok: false, error: err?.message || 'Gagal menyimpan cache BMKG' }),
+        { status: 500, headers: CORS_HEADERS }
+      );
+    }
   }
 
+  // GET /api/bmkg
+  const url = new URL(request.url);
+  const type = url.searchParams.get('type') === 'forecast' ? 'forecast' : 'alerts';
+
+  if (type === 'alerts') {
+    const edgeCached = await cache.match(freshCacheKey);
+    if (edgeCached) return edgeCached;
+
+    // 1. Utamakan snapshot BMKG dari Supabase (hasil sinkronisasi GitHub Actions setiap 15 menit)
+    try {
+      const rows = await supabaseRest(env, 'bmkg_alert_cache?id=eq.sumsel_alerts&select=payload,fetched_at');
+      const row = rows?.[0];
+      if (row?.payload) {
+        const ageMs = Date.now() - Date.parse(row.fetched_at || 0);
+        // Gunakan snapshot jika usianya <= 90 menit, dan filter ulang alert yang mungkin baru kedaluwarsa
+        if (Number.isFinite(ageMs) && ageMs <= 90 * 60 * 1000) {
+          const alerts = (row.payload.alerts || []).filter((a) => {
+            if (!a.expires) return true;
+            const expMs = Date.parse(a.expires);
+            return !Number.isFinite(expMs) || expMs > Date.now();
+          });
+          const payload = {
+            ...row.payload,
+            ok: true,
+            active_count: alerts.length,
+            palembang_affected_count: alerts.filter((a) => a.affects_palembang).length,
+            alerts
+          };
+          const resp = new Response(JSON.stringify(payload), {
+            status: 200,
+            headers: {
+              ...CORS_HEADERS,
+              'Cache-Control': 'public, max-age=120, s-maxage=120',
+              'X-BMKG-Cache': 'SUPABASE-SYNC'
+            }
+          });
+          context.waitUntil(cache.put(freshCacheKey, resp.clone()));
+          return resp;
+        }
+      }
+    } catch {
+      // Lanjut fallback ke fetch langsung bila tabel belum dibuat atau sementara gagal
+    }
+  }
+
+  // 2. Fallback fetch langsung ke BMKG
   try {
-    let payload;
-    let ttlSeconds = 600; // 10 menit untuk mengurangi risiko rate-limit BMKG 429
+    const target = 'https://www.bmkg.go.id/alerts/nowcast/id';
+    const res = await fetch(target, {
+      headers: BMKG_HEADERS,
+      cf: { cacheTtl: 600, cacheEverything: true }
+    });
+    if (!res.ok) throw new Error(`BMKG CAP HTTP ${res.status}`);
+    const xml = await res.text();
+    const payload = await buildAlertsPayloadFromRss(xml, null, 'BMKG CAP Nowcast');
 
-    if (type === 'forecast') {
-      ttlSeconds = 900; // 15 menit untuk prakiraan kelurahan
-      const target = `https://www.bmkg.go.id/publik/cuaca/${encodeURIComponent(adm4)}`;
-      const res = await fetch(target, {
-        headers: BMKG_HEADERS,
-        cf: { cacheTtl: ttlSeconds, cacheEverything: true }
-      });
-      if (!res.ok) throw new Error(`BMKG forecast HTTP ${res.status}`);
-      const data = await res.json();
-      payload = {
-        ok: true,
-        source: 'BMKG Open Data',
-        adm4,
-        fetched_at: new Date().toISOString(),
-        data
-      };
-    } else {
-      const target = 'https://www.bmkg.go.id/alerts/nowcast/id';
-      const res = await fetch(target, {
-        headers: BMKG_HEADERS,
-        cf: { cacheTtl: ttlSeconds, cacheEverything: true }
-      });
-      if (!res.ok) throw new Error(`BMKG CAP HTTP ${res.status}`);
-      const xml = await res.text();
-      const rawAlerts = parseSumselAlerts(xml);
-      const enriched = await Promise.all(rawAlerts.slice(0, 5).map(enrichAlertWithCapDetail));
-      const activeAlerts = enriched
-        .filter((a) => !a.is_expired && !a.is_cancelled)
-        .sort((a, b) => Number(b.affects_palembang) - Number(a.affects_palembang));
-
-      payload = {
-        ok: true,
-        source: 'BMKG CAP Nowcast',
-        region: 'Sumatera Selatan / Kota Palembang',
-        fetched_at: new Date().toISOString(),
-        active_count: activeAlerts.length,
-        palembang_affected_count: activeAlerts.filter((a) => a.affects_palembang).length,
-        alerts: activeAlerts
-      };
-    }
-
-    const freshResponse = new Response(JSON.stringify(payload), {
+    const response = new Response(JSON.stringify(payload), {
       status: 200,
       headers: {
         ...CORS_HEADERS,
-        'Cache-Control': `public, max-age=${ttlSeconds}, s-maxage=${ttlSeconds}`,
-        'X-BMKG-Cache': 'MISS'
+        'Cache-Control': 'public, max-age=300, s-maxage=300',
+        'X-BMKG-Cache': 'DIRECT-MISS'
       }
     });
-
-    const staleResponse = new Response(JSON.stringify({ ...payload, stale: true }), {
-      status: 200,
-      headers: {
-        ...CORS_HEADERS,
-        'Cache-Control': 'public, max-age=3600, s-maxage=3600',
-        'X-BMKG-Cache': 'STALE'
-      }
-    });
-
-    context.waitUntil(
-      Promise.all([
-        cache.put(freshCacheKey, freshResponse.clone()),
-        cache.put(staleCacheKey, staleResponse)
-      ])
-    );
-    return freshResponse;
+    context.waitUntil(cache.put(freshCacheKey, response.clone()));
+    return response;
   } catch (err) {
-    // Jika BMKG mengembalikan 429/5xx, sajikan data stale cache terakhir bila tersedia
-    const staleCached = await cache.match(staleCacheKey);
-    if (staleCached) {
-      return staleCached;
-    }
-
-    // Cooldown 3 menit agar tidak terus menembak server BMKG saat rate-limit
     const errResponse = new Response(
       JSON.stringify({
         ok: false,
@@ -330,7 +419,7 @@ export async function onRequest(context) {
         status: 200,
         headers: {
           ...CORS_HEADERS,
-          'Cache-Control': 'public, max-age=180, s-maxage=180',
+          'Cache-Control': 'public, max-age=60, s-maxage=60',
           'X-BMKG-Cache': 'ERROR-COOLDOWN'
         }
       }
