@@ -8,6 +8,7 @@ import {
   RIVERS_GEOJSON,
   HISTORICAL_HOTSPOTS,
   HOTSPOT_THRESHOLD_META,
+  teksSumber,
   SAFETY_NOTICE,
   SITAJIR_CCTV_URL,
   evaluateHotspotRisk,
@@ -33,8 +34,7 @@ export default function FloodMap({
   simDuration,
   simIntensity,
   musiHighTide,
-  forecastRainMm,
-  upcomingPeak,
+  nilaiHujan,
   weatherAgeMinutes,
   onSelectReport,
   onMapPick,
@@ -178,7 +178,7 @@ export default function FloodMap({
     });
   }, [riskLayers]);
 
-  // Render 11 Historical Flood Hotspots: terpisah antara mode Terkini vs mode Simulasi (A1/A2/A3)
+  // Render Historical Flood Hotspots: terpisah antara mode Terkini vs mode Simulasi (A1/A2/A3)
   useEffect(() => {
     const grp = groupsRef.current.hotspots;
     if (!grp) return;
@@ -186,8 +186,8 @@ export default function FloodMap({
 
     HISTORICAL_HOTSPOTS.forEach((hs) => {
       const evalRes = isSimMode
-        ? evaluateHotspotRisk(hs, simDuration, simIntensity, musiHighTide, 0, null, null)
-        : evaluateHotspotRisk(hs, null, null, false, weatherAgeMinutes, forecastRainMm, upcomingPeak);
+        ? evaluateHotspotRisk(hs, simDuration, simIntensity, musiHighTide)
+        : evaluateHotspotRisk(hs, null, null, false, weatherAgeMinutes, nilaiHujan);
 
       const passability = getHotspotPassability(hs.estDepthCm, evalRes.level);
       const gmaps = getGoogleMapsDirectionsUrl(null, null, hs.lat, hs.lng, hs.name);
@@ -206,16 +206,11 @@ export default function FloodMap({
         ? '<span style="font-size:9px;font-weight:800;padding:2px 6px;border-radius:999px;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;">SIMULASI</span>'
         : '<span style="font-size:9px;font-weight:700;padding:2px 6px;border-radius:999px;background:#f1f5f9;color:#475569;">Prakiraan Terkini</span>';
 
-      const uLabel = evalRes.unitLabel || '1 jam';
-      const tidalNote = isSimMode && hs.tidalSensitive && musiHighTide
-        ? ` (termasuk faktor pasang Musi)`
-        : '';
-      const upcomingNote = !isSimMode && evalRes.level === 'upcoming' && evalRes.upcomingPeak
-        ? ` • Puncak 3–12 jam: ~${evalRes.upcomingPeak.peakMm} mm/jam (${evalRes.upcomingPeak.peakHour})`
-        : '';
-      const compareLine = evalRes.totalRainMm !== null
-        ? `${isSimMode ? `Simulasi ${uLabel}` : 'Prakiraan 1 jam'}: ${evalRes.totalRainMm} mm vs ambang ${evalRes.effectiveThreshold} mm/${uLabel}${tidalNote}${upcomingNote}`
-        : `Data cuaca tidak tersedia (ambang model: ${evalRes.effectiveThreshold} mm/1 jam)`;
+      const tidalNote = isSimMode && hs.tidalSensitive && musiHighTide ? ' (termasuk faktor pasang Musi)' : '';
+      const compareLine = `${evalRes.keterangan}${tidalNote}`;
+      const sumberHtml = hs.sumber
+        ? `<a href="${hs.sumber.url}" target="_blank" rel="noopener noreferrer" style="color:#1d4ed8;text-decoration:underline;">${escapeHtml(teksSumber(hs))}</a>`
+        : escapeHtml(teksSumber(hs));
 
       marker.bindPopup(`
         <div style="font-family:Inter,sans-serif;min-width:230px;max-width:275px;">
@@ -227,8 +222,10 @@ export default function FloodMap({
           <div style="margin-top:5px;padding:4px 7px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;font-size:10px;font-weight:700;color:${passability.dotColor};">
             ${escapeHtml(passability.label)}
           </div>
-          <div style="font-size:11px;color:#475569;margin-top:5px;"><strong>Penyebab Historis:</strong> ${escapeHtml(hs.cause)}</div>
-          <div style="font-size:11px;color:#0369a1;margin-top:4px;"><strong>Saran umum (belum tentu bebas genangan):</strong> ${escapeHtml(hs.altRoute)}</div>
+          <div style="font-size:11px;color:#475569;margin-top:5px;"><strong>Penyebab:</strong> ${escapeHtml(hs.cause)}</div>
+          ${hs.estDepthCm ? `<div style="font-size:11px;color:#475569;margin-top:4px;"><strong>Kedalaman yang pernah diberitakan:</strong> ${escapeHtml(hs.estDepthCm)}</div>` : ''}
+          <div style="font-size:11px;color:#475569;margin-top:4px;">${sumberHtml}</div>
+          ${hs.altRoute ? `<div style="font-size:11px;color:#0369a1;margin-top:4px;"><strong>Saran umum (belum tentu bebas genangan):</strong> ${escapeHtml(hs.altRoute)}</div>` : ''}
           ${hs.sitajirCctv ? `
           <div style="margin-top:6px;padding:5px 7px;border-radius:8px;background:#eff6ff;border:1px solid #bfdbfe;">
             <a href="${SITAJIR_CCTV_URL}" target="_blank" rel="noopener noreferrer" style="font-size:10px;font-weight:700;color:#1d4ed8;text-decoration:underline;display:inline-block;">Lihat CCTV di SITAJIR (${escapeHtml(hs.sitajirCctv)}) &rarr;</a>
@@ -237,7 +234,7 @@ export default function FloodMap({
           <div style="font-size:10px;color:#64748b;margin-top:5px;line-height:1.35;">${escapeHtml(SAFETY_NOTICE)}</div>
           <div style="font-size:10px;color:#64748b;margin-top:6px;padding-top:5px;border-top:1px solid #e2e8f0;">
             <div>${escapeHtml(compareLine)}</div>
-            <div style="margin-top:2px;">Sumber ambang: <em>${escapeHtml(HOTSPOT_THRESHOLD_META.sumber_ambang)}</em></div>
+            ${isSimMode ? `<div style="margin-top:2px;">Sumber ambang: <em>${escapeHtml(HOTSPOT_THRESHOLD_META.sumber_ambang)}</em></div>` : '<div style="margin-top:2px;">Perkiraan model cuaca (GFS), bukan pengamatan di lokasi.</div>'}
           </div>
           <div style="display:flex;align-items:center;justify-content:space-between;margin-top:6px;gap:8px;">
             <button type="button" data-open-about="1" style="font-size:10px;font-weight:700;color:#0f172a;text-decoration:underline;background:none;border:none;padding:0;cursor:pointer;">Penjelasan metode</button>
@@ -251,7 +248,7 @@ export default function FloodMap({
       });
       marker.addTo(grp);
     });
-  }, [isSimMode, simDuration, simIntensity, musiHighTide, forecastRainMm, upcomingPeak, weatherAgeMinutes]);
+  }, [isSimMode, simDuration, simIntensity, musiHighTide, nilaiHujan, weatherAgeMinutes]);
 
   useEffect(() => {
     const grp = groupsRef.current.reports;

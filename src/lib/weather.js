@@ -1,3 +1,5 @@
+import { ambilNilaiHujan } from './potensiBanjir.js';
+
 const OPEN_METEO_MARINE_URL =
   'https://marine-api.open-meteo.com/v1/marine?latitude=-2.15&longitude=105.05&hourly=sea_level_height_msl&timezone=Asia%2FJakarta&forecast_days=2';
 const MUSI_PHASE_LAG_HOURS = 4; // Estimasi jeda propagasi gelombang pasang dari Muara Sungsang ke Kota Palembang
@@ -14,6 +16,7 @@ export function buildUnavailableWeather() {
     hourlyForecastMm: [null, null, null],
     rainWindow: null,
     upcomingPeak: null,
+    potensiHujan: null,
     musiTide: null,
     dailyDates: [],
     dailyRainMm: [],
@@ -288,7 +291,7 @@ export async function fetchLiveWeatherAndAlerts() {
         });
       }
       rainWindow = computeTodayRainWindow(data.hourly, todayStr, hourPrefix);
-      // Puncak hujan 1–12 jam ke depan (untuk status "Nanti" pada 11 titik rawan)
+      // Puncak hujan 1–12 jam ke depan (dipakai untuk membandingkan dengan pasang Musi)
       if (Array.isArray(data.hourly.precipitation)) {
         const next12 = [];
         for (let offset = 1; offset <= 12; offset++) {
@@ -351,6 +354,7 @@ export async function fetchLiveWeatherAndAlerts() {
     weather.hourlyForecastMm = hourlyForecastMm;
     weather.rainWindow = rainWindow;
     weather.upcomingPeak = upcomingPeak;
+    weather.potensiHujan = await ambilNilaiHujan();
 
     // Ambil estimasi pasang surut Muara Sungsang (Open-Meteo Marine) untuk Sungai Musi
     try {

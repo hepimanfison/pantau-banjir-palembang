@@ -471,7 +471,7 @@ export default function RouteCheckModal({
                 </h3>
                 {routeResult.hotspotsOnRoute.length === 0 ? (
                   <p className="text-xs text-slate-500">
-                    Tidak melintasi 11 titik rawan utama dalam radius 400 m.
+                    Tidak melintasi titik rawan yang terdata dalam radius 400 m. Ini bukan jaminan bebas genangan.
                   </p>
                 ) : (
                   routeResult.hotspotsOnRoute.map((hs) => (

@@ -1,12 +1,12 @@
-import { HISTORICAL_HOTSPOTS } from './geo.js';
+import { HISTORICAL_HOTSPOTS } from './titikRawan.js';
 
 /**
- * Potensi genangan untuk notifikasi bot (dijalankan di server).
+ * Potensi genangan untuk notifikasi bot (server) dan status titik rawan di peta (browser).
  *
  * Aturan: total hujan >= 7 mm dalam 3 jam pada prakiraan GFS, untuk titik rawan di dalam radius warga.
  * Dasarnya uji balik Des 2025 - Des 2026 (Open-Meteo Historical Forecast) terhadap 8 hari banjir
  * yang diberitakan media: 5 dari 8 tertangkap, dengan sekitar 40 hari peringatan setahun.
- * Ambang per titik di geo.js (25-48 mm/jam) tidak dipakai: prakiraan jam-jaman tertinggi setahun
+ * Ambang per titik (25-48 mm/jam) hanya untuk Mode Simulasi: prakiraan jam-jaman tertinggi setahun
  * hanya 13,3 mm, jadi dengan ambang itu peringatan tidak akan pernah terkirim.
  */
 export const AMBANG_3JAM_MM = 7;
@@ -41,7 +41,7 @@ export function nilaiHujan(data) {
 
 export async function ambilNilaiHujan() {
   try {
-    const res = await fetch(PRAKIRAAN_URL, { signal: AbortSignal.timeout(5000) });
+    const res = await fetch(PRAKIRAAN_URL, { signal: AbortSignal.timeout?.(5000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const nilai = nilaiHujan(await res.json());
     if (!nilai) throw new Error('isi tidak lengkap');

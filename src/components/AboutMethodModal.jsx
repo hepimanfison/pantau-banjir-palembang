@@ -72,7 +72,7 @@ export default function AboutMethodModal({ isOpen, onClose }) {
                 <strong>Indikator Pasang Sungai Musi (Open-Meteo Marine):</strong> Estimasi tinggi muka air dihitung dari model pasang global Open-Meteo Marine API (<code>sea_level_height_msl</code>) di Muara Sungsang (<code>-2.15, 105.05</code>) dengan jeda perambatan pasang sekitar <strong>+4 jam</strong> menuju Kota Palembang. <em>Keterbatasan:</em> ketelitian model pasang global terbatas di wilayah pesisir/estuari dangkal dan belum terkalibrasi ke alat ukur fisik AWLR Boom Baru, sehingga ditampilkan sebagai perkiraan rentang jam.
               </li>
               <li>
-                <strong>11 Titik Rawan:</strong> Mengacu pada daftar 11 titik prioritas penanganan genangan di Kota Palembang. Angka ambang hujan (25–48 mm/jam) merupakan <em>perkiraan pengembang, belum divalidasi</em> terhadap pengukuran lapangan resmi.
+<strong>Titik Rawan:</strong> Gabungan daftar prioritas Pemkot Palembang 2026 dan lokasi yang diberitakan tergenang sepanjang 2026 (tiap titik mencantumkan sumbernya). Koordinat dari OpenStreetMap; di ruas jalan yang panjang, titiknya perkiraan. Daftar ini tidak lengkap: jalan yang tidak tercantum juga bisa banjir.
               </li>
               <li>
                 <strong>Laporan Warga:</strong> Dikirim secara sukarela oleh pengguna. Ketidakhadiran laporan tidak berarti jalan bebas banjir.
@@ -89,15 +89,15 @@ export default function AboutMethodModal({ isOpen, onClose }) {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div className="p-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70">
                 <span className="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500 mr-1.5" />
-                <strong>Belum ada indikasi:</strong> Prakiraan hujan di bawah 70% ambang model. Bukan jaminan jalan bebas genangan.
+                <strong>Belum ada indikasi:</strong> Prakiraan hujan di bawah 7 mm dalam 3 jam, untuk 6 jam ke depan. Bukan jaminan jalan bebas genangan.
               </div>
               <div className="p-2.5 rounded-xl border border-amber-200 bg-amber-50/70">
                 <span className="inline-block w-2.5 h-2.5 rounded-full bg-amber-400 mr-1.5" />
-                <strong>Waspada genangan:</strong> Prakiraan hujan mencapai &ge; 70% ambang model.
+                <strong>Potensi genangan:</strong> Prakiraan hujan &ge; 7 mm dalam 3 jam. Aturan yang sama dipakai notifikasi bot Telegram.
               </div>
               <div className="p-2.5 rounded-xl border border-red-200 bg-red-50/70">
                 <span className="inline-block w-2.5 h-2.5 rounded-full bg-red-500 mr-1.5" />
-                <strong>Potensi genangan tinggi:</strong> Prakiraan hujan mencapai atau melampaui ambang model.
+                <strong>Potensi genangan tinggi:</strong> Hanya di Mode Simulasi, saat hujan simulasi melampaui ambang titik.
               </div>
               <div className="p-2.5 rounded-xl border border-slate-200 bg-slate-100">
                 <span className="inline-block w-2.5 h-2.5 rounded-full bg-slate-500 mr-1.5" />
@@ -106,7 +106,7 @@ export default function AboutMethodModal({ isOpen, onClose }) {
             </div>
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-700 space-y-1.5">
               <p>
-                <strong>Status &ldquo;Nanti&rdquo; / Prakiraan Hujan Berikutnya:</strong> Label <em>&ldquo;Hujan sekitar &#123;jam&#125; WIB&rdquo;</em> menandakan jendela waktu turunnya hujan pada prakiraan jam-jaman. Warna waspada hanya menyala bila akumulasi hujan prakiraan mendekati ambang model (&ge; 70% ambang), bukan sekadar hujan ringan.
+                <strong>Seberapa akurat?</strong> Aturan 7 mm dalam 3 jam (prakiraan GFS, Open-Meteo) diuji ke 8 hari banjir yang diberitakan antara Des 2025 dan Des 2026: 5 tertangkap, 3 terlewat, dan peringatan menyala sekitar 40 hari setahun. Prakiraannya satu untuk seluruh kota, jadi semua titik berubah warna bersamaan. Laporan warga tetap sinyal yang lebih pasti.
               </p>
               <p>
                 <strong>Rumus Ambang 1, 2, dan 3 Jam (Mode Simulasi):</strong> Ambang dasar (<code>ambang_1_jam</code>) berlaku untuk durasi 1 jam dan turun ~28% pada titik sensitif pasang Musi (misalnya Jl. Basuki Rahmat dari 25 mm menjadi 18 mm) saat <em>Sungai Musi Pasang</em> aktif. Untuk durasi <code>d</code> jam (1&ndash;3 jam), ambang akumulasi diskalakan dengan rumus <code>ambang_N_jam = bulat(ambang_1_jam &times; (1 + (d &minus; 1) &times; 0,6))</code> &mdash; yaitu <strong>1 jam = 1,0&times;</strong> (25 mm), <strong>2 jam = 1,6&times;</strong> (40 mm), dan <strong>3 jam = 2,2&times;</strong> (55 mm).

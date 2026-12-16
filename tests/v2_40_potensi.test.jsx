@@ -38,7 +38,7 @@ describe('Default: potensi banjir dalam radius, BMKG pilihan', () => {
     const pesan = b.log.telegram.at(-1).text;
     expect(pesan).toContain('Potensi genangan dekat Rumah');
     expect(pesan).toContain('20.00–23.00 WIB (~8,0 mm');
-    expect(pesan).toContain('Basuki Rahmat');
+    expect(pesan).toContain('Jl. Mayor Ruslan');
     expect(pesan).not.toContain('BMKG');
     expect((await cron()).sent).toBe(0);
     vi.setSystemTime(new Date('2026-12-17T07:15:00+07:00'));
@@ -99,6 +99,6 @@ describe('Default: potensi banjir dalam radius, BMKG pilihan', () => {
     expect(n([0, 2, 2, 2.9, 0, 0, 0]).potensi).toBe(false);
     expect(n([0, 0, 0, 0, 7, 0, 0])).toMatchObject({ potensi: true, jam: '20.00–23.00 WIB' });
     expect(n([0, null, null, null, null, null, null])).toBeNull();
-    expect(titikRawanDalamRadius(-2.9605, 104.7685, 1)[0].id).toBe('hs-basuki-rahmat');
+    expect(titikRawanDalamRadius(-2.9580, 104.7420, 1)[0].id).toBe('hs-basuki-rahmat');
   });
 });

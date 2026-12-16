@@ -45,6 +45,7 @@ import {
   getSeverityMeta,
   HISTORICAL_HOTSPOTS,
   HOTSPOT_THRESHOLD_META,
+  teksSumber,
   evaluateHotspotRisk,
   getHotspotPassability
 } from './lib/geo';
@@ -267,23 +268,18 @@ export default function App() {
   }, [reports, activeFilter]);
 
   const weatherAgeMinutes = useMemo(() => getWeatherAgeMinutes(weather), [weather]);
-  const forecastRain1h = useMemo(() => {
-    if (weather.source !== 'live') return null;
-    return weather.hourlyForecastMm?.[0] ?? weather.currentMm ?? null;
-  }, [weather]);
-
   const hotspotEvaluations = useMemo(() => {
     return HISTORICAL_HOTSPOTS.map((hs) => {
       const evalRes = isSimMode
-        ? evaluateHotspotRisk(hs, simDuration, simIntensity, musiHighTide, 0, null, null)
-        : evaluateHotspotRisk(hs, null, null, false, weatherAgeMinutes, forecastRain1h, weather.upcomingPeak);
+        ? evaluateHotspotRisk(hs, simDuration, simIntensity, musiHighTide)
+        : evaluateHotspotRisk(hs, null, null, false, weatherAgeMinutes, weather.potensiHujan);
       const passability = getHotspotPassability(hs.estDepthCm, evalRes.level);
       return { ...hs, eval: evalRes, passability };
     }).sort((a, b) => {
-      const rank = { flood: 0, watch: 1, upcoming: 2, safe: 3, unavailable: 4 };
+      const rank = { flood: 0, watch: 1, safe: 2, unavailable: 3 };
       return (rank[a.eval.level] ?? 9) - (rank[b.eval.level] ?? 9);
     });
-  }, [isSimMode, simDuration, simIntensity, musiHighTide, weatherAgeMinutes, forecastRain1h, weather.upcomingPeak]);
+  }, [isSimMode, simDuration, simIntensity, musiHighTide, weatherAgeMinutes, weather.potensiHujan]);
 
   const hotspotSummary = useMemo(() => ({
     flood: hotspotEvaluations.filter((h) => h.eval.level === 'flood').length,
@@ -514,8 +510,7 @@ export default function App() {
           simDuration={simDuration}
           simIntensity={simIntensity}
           musiHighTide={musiHighTide}
-          forecastRainMm={forecastRain1h}
-          upcomingPeak={weather.upcomingPeak}
+          nilaiHujan={weather.potensiHujan}
           weatherAgeMinutes={weatherAgeMinutes}
           onOpenAbout={() => setAboutModalOpen(true)}
           onSelectReport={handleSelectReport}
@@ -807,7 +802,8 @@ export default function App() {
             {sidebarTab === 'hotspots' ? (
               <>
                 <div className="p-2 rounded-xl bg-slate-50 border border-slate-200 text-[10px] text-slate-600 leading-snug">
-                  <strong>Sumber:</strong> {HOTSPOT_THRESHOLD_META.sumber_titik}. Ambang mm/1 jam: <em>{HOTSPOT_THRESHOLD_META.sumber_ambang}</em>.
+                  <strong>Sumber:</strong> {HOTSPOT_THRESHOLD_META.sumber_titik}. Koordinat jalan: © OpenStreetMap.
+                  {hotspotEvaluations[0] && <span className="block mt-1"><strong>Status sekarang:</strong> {hotspotEvaluations[0].eval.keterangan}.</span>}
                 </div>
                 {hotspotEvaluations.map((hs) => (
                 <button
@@ -831,8 +827,9 @@ export default function App() {
                       <Car className="w-2.5 h-2.5" />
                       {hs.passability.shortLabel}
                     </span>
-                    <span className="text-slate-400">{hs.sitajirCctv ? 'CCTV • ' : ''}Ambang: {hs.eval.effectiveThreshold} mm/{hs.eval.unitLabel || '1 jam'}</span>
+                    <span className="text-slate-400">{hs.sitajirCctv ? 'Ada CCTV' : ''}</span>
                   </div>
+                  <p className="text-[10px] text-slate-500 mt-1">{teksSumber(hs)}</p>
                 </button>
                 ))}
               </>
@@ -915,7 +912,7 @@ export default function App() {
           <div className="px-3.5 py-2.5 space-y-2 border-t border-slate-100 text-xs">
             {[
               { key: 'reports', label: 'Titik Laporan Banjir Warga', dot: 'bg-red-500 rounded-full' },
-              { key: 'hotspots', label: '11 Titik Rawan Banjir', dot: 'bg-amber-400 rounded-full' },
+              { key: 'hotspots', label: `${HISTORICAL_HOTSPOTS.length} Titik Rawan Banjir`, dot: 'bg-amber-400 rounded-full' },
               { key: 'risk', label: 'Zona Rawan (Ilustratif)', dot: 'bg-orange-400 rounded-sm' },
               { key: 'facilities', label: 'Faskes & Posko Evakuasi', dot: 'bg-emerald-600 rounded-sm' },
               { key: 'rivers', label: 'Jaringan Sungai & Kanal', dot: 'bg-sky-500 h-1 rounded-full' }
@@ -1033,7 +1030,7 @@ export default function App() {
           simDuration={simDuration}
           simIntensity={simIntensity}
           musiHighTide={musiHighTide}
-          forecastRainMm={forecastRain1h}
+          nilaiHujan={weather.potensiHujan}
           weatherAgeMinutes={weatherAgeMinutes}
           onPickTestLocation={() => {
             setPickPurpose('proximity');

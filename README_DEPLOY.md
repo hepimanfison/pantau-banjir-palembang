@@ -53,6 +53,12 @@ Jalankan `supabase/v2_40_potensi_default.sql` **sebelum** deploy kode V2.40.
 - **Aturan potensi** (`src/lib/potensiBanjir.js`): prakiraan GFS >= 7 mm dalam 3 jam, dalam 6 jam ke depan, jeda 12 jam.
 - **Uji balik** Des 2025 - Des 2026 terhadap 8 hari banjir dari berita: 5 tertangkap, sekitar 40 hari peringatan setahun. Aturan dipilih dari data yang sama, jadi kinerja sebenarnya bisa lebih rendah. Tinjau ulang setelah satu musim hujan.
 
+## Titik Rawan & Status Peta (V2.41)
+
+- Daftar titik ada di `src/lib/titikRawan.js`. Dipakai bersama oleh peta, cek rute, dan bot. Tiap titik wajib punya sumber (daftar Pemkot atau berita) dan koordinat dari OpenStreetMap, bukan perkiraan.
+- Status peta memakai aturan yang sama dengan bot (`src/lib/potensiBanjir.js`). Ambang per titik hanya untuk Mode Simulasi.
+- Setelah banjir besar: tambah titik baru beserta sumbernya, perbarui `TANGGAL_TINJAU_TITIK`, lalu jalankan `npm test`.
+
 ## Penjadwal 15 Menit (Cloudflare Worker)
 
 Folder `worker-jadwal/` berisi Worker terpisah bernama `jingokbanyu-jadwal`. Tiap 15 menit (menit 7, 22, 37, 52) Worker ini:

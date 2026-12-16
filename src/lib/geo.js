@@ -1,4 +1,10 @@
-export const PALEMBANG_CENTER = [-2.9761, 104.7754];
+import { TANGGAL_TINJAU_TITIK } from './titikRawan.js';
+import { AMBANG_3JAM_MM, angkaMm } from './potensiBanjir.js';
+
+export { HISTORICAL_HOTSPOTS, teksSumber } from './titikRawan.js';
+
+// Di tengah sebaran titik rawan, supaya kelihatan semua di layar HP
+export const PALEMBANG_CENTER = [-2.9590, 104.7480];
 export const PALEMBANG_ZOOM = 13;
 
 export const RISK_STYLE_MAP = {
@@ -7,159 +13,10 @@ export const RISK_STYLE_MAP = {
   low: { color: '#eab308', fillColor: '#eab308', fillOpacity: 0.15, weight: 2, label: 'Risiko Rendah' }
 };
 
-/**
- * 11 Titik Rawan Banjir Historis Kota Palembang (referensi fokus penanganan drainase Pemkot/BPBD)
- * thresholdMm: ambang batas akumulasi hujan indikatif (mm) sebelum genangan mulai terbentuk
- * tidalSensitive: apakah lokasi terpengaruh langsung pasang Sungai Musi (backwater)
- */
 export const HOTSPOT_THRESHOLD_META = {
-  sumber_titik: 'Daftar 11 titik prioritas penanganan genangan Kota Palembang',
-  sumber_ambang: 'Perkiraan pengembang, belum divalidasi',
-  durasi_ambang: '1 jam (atau akumulasi 1–3 jam pada simulasi)',
-  metode_ambang: 'Membandingkan akumulasi hujan (mm) terhadap ambang indikatif; titik sensitif pasang Musi turun ~28% saat skenario pasang aktif.',
-  tanggal_tinjau: '15 Des 2026',
-  keyakinan: 'Rendah (indikatif)'
+  sumber_titik: `Daftar prioritas Pemkot Palembang dan pemberitaan banjir 2026, ditinjau ${TANGGAL_TINJAU_TITIK}`,
+  sumber_ambang: 'Perkiraan pengembang, belum divalidasi (hanya untuk Mode Simulasi)'
 };
-
-export const HISTORICAL_HOTSPOTS = [
-  {
-    id: 'hs-simpang-polda',
-    sitajirCctv: 'KR. Polda',
-    estDepthCm: '40–60 cm',
-    name: 'Simpang Polda – Jl. Demang Lebar Daun (UIGM)',
-    subDas: 'Sub-DAS Bendung',
-    lat: -2.96075,
-    lng: 104.73825,
-    thresholdMm: 30,
-    tidalSensitive: false,
-    cause: 'Penyempitan aliran pada crossdrain bawah flyover & gangguan drainase simpang.',
-    altRoute: 'Gunakan Jl. Sumpah Pemuda atau Jl. Angkatan 45 saat hujan lebat.'
-  },
-  {
-    id: 'hs-basuki-rahmat',
-    estDepthCm: '50–80 cm',
-    name: 'Jl. Basuki Rahmat (Bank Sinarmas / Simpang Patal)',
-    subDas: 'Sub-DAS Bendung',
-    lat: -2.9605,
-    lng: 104.7685,
-    thresholdMm: 25,
-    tidalSensitive: true,
-    cause: 'Cekungan rendah & dipengaruhi langsung pasang air Sungai Musi.',
-    altRoute: 'Hindari lajur lambat depan Bank Sinarmas; alihkan via Jl. R. Soekamto.'
-  },
-  {
-    id: 'hs-mayor-ruslan',
-    sitajirCctv: 'Jl. Dr. M. Isa dan Jl. Mayor Ruslan (SimpangTiga)',
-    estDepthCm: '35–55 cm',
-    name: 'Jl. Mayor Ruslan (Kolam IBA) – Bay Salim',
-    subDas: 'Sub-DAS Bendung',
-    lat: -2.9665,
-    lng: 104.7645,
-    thresholdMm: 35,
-    tidalSensitive: false,
-    cause: 'Sedimentasi saluran dan penyempitan aliran (bottleneck) menuju Kolam IBA.',
-    altRoute: 'Gunakan Jl. Veteran atau Jl. Jend. Sudirman.'
-  },
-  {
-    id: 'hs-sekip',
-    sitajirCctv: 'Jl. Ampibi (Pasar Amphibi)',
-    estDepthCm: '45–70 cm',
-    name: 'Kawasan Sekip & Jl. Amphibi',
-    subDas: 'Sub-DAS Bendung',
-    lat: -2.9590,
-    lng: 104.7580,
-    thresholdMm: 30,
-    tidalSensitive: true,
-    cause: 'Limpasan Sungai Bendung saat debit hujan tinggi bersamaan pasang Musi.',
-    altRoute: 'Pantau ketinggian air di jembatan Sekip sebelum melintas.'
-  },
-  {
-    id: 'hs-siti-khodijah',
-    sitajirCctv: 'KR. Siti Khodijah',
-    estDepthCm: '40–65 cm',
-    name: 'Jl. Demang Lebar Daun (RS Islam Siti Khodijah)',
-    subDas: 'Sub-DAS Lambidaro',
-    lat: -2.9765,
-    lng: 104.7370,
-    thresholdMm: 32,
-    tidalSensitive: true,
-    cause: 'Sedimentasi outlet kolam retensi, pengaruh pasang sungai & penyempitan sempadan.',
-    altRoute: 'Gunakan jalur lingkar Jl. POM IX atau Jl. Soekarno-Hatta.'
-  },
-  {
-    id: 'hs-rivai-angkatan45',
-    estDepthCm: '30–50 cm',
-    name: 'Jl. Kapten A. Rivai (Simpang 5) – Angkatan 45',
-    subDas: 'Sub-DAS Sekanak',
-    lat: -2.9795,
-    lng: 104.7495,
-    thresholdMm: 38,
-    tidalSensitive: false,
-    cause: 'Kapasitas saluran & dimensi outlet crossdrain kecil saat debit puncak.',
-    altRoute: 'Alihkan kendaraan kecil via Jl. Tasik atau Jl. Radial.'
-  },
-  {
-    id: 'hs-kambang-iwak',
-    estDepthCm: '25–45 cm',
-    name: 'Kawasan Kambang Iwak Besak (Jl. Tasik)',
-    subDas: 'Sub-DAS Sekanak',
-    lat: -2.9903,
-    lng: 104.7465,
-    thresholdMm: 45,
-    tidalSensitive: false,
-    cause: 'Tingginya sedimentasi pada badan air kolam retensi Kambang Iwak.',
-    altRoute: 'Gunakan sisi luar Jl. Merdeka saat air kolam meluap.'
-  },
-  {
-    id: 'hs-burlian-palimo',
-    estDepthCm: '40–65 cm',
-    name: 'Jl. Kol. H. Burlian (Palimo – KM 5)',
-    subDas: 'Sub-DAS Lambidaro',
-    lat: -2.9485,
-    lng: 104.7325,
-    thresholdMm: 40,
-    tidalSensitive: false,
-    cause: 'Sedimentasi tinggi dan penumpukan sampah pada saluran crossdrain.',
-    altRoute: 'Gunakan jalur alternatif Jl. Soekarno-Hatta.'
-  },
-  {
-    id: 'hs-asrama-haji',
-    estDepthCm: '35–55 cm',
-    name: 'Kawasan Asrama Haji (Jl. Letjen Harun Sohar)',
-    subDas: 'Sub-DAS Lambidaro / Talang Jambe',
-    lat: -2.9196,
-    lng: 104.7118,
-    thresholdMm: 42,
-    tidalSensitive: false,
-    cause: 'Penyempitan aliran (bottleneck) pada pintu masuk saluran utama.',
-    altRoute: 'Gunakan akses Jl. Bypass Alang-Alang Lebar.'
-  },
-  {
-    id: 'hs-ra-rozak',
-    sitajirCctv: 'Jl. Residen Abdul Rozak (Simpang Celentang)',
-    estDepthCm: '30–50 cm',
-    name: 'Jl. R.A. Rozak (Kumbang & Sekitarnya)',
-    subDas: 'Sub-DAS Buah',
-    lat: -2.9686,
-    lng: 104.7725,
-    thresholdMm: 42,
-    tidalSensitive: true,
-    cause: 'Kapasitas drainase kawasan timur & perlambatan aliran saat pasang Sungai Musi.',
-    altRoute: 'Gunakan Jl. MP Mangkunegara.'
-  },
-  {
-    id: 'hs-parameswara',
-    estDepthCm: '30–50 cm',
-    name: 'Jl. Demang Lebar Daun (Simpang Parameswara)',
-    subDas: 'Sub-DAS Lambidaro',
-    lat: -2.9926,
-    lng: 104.7268,
-    thresholdMm: 48,
-    tidalSensitive: false,
-    cause: 'Luapan saluran drainase sisi barat menuju kawasan Bukit Lama.',
-    altRoute: 'Ambil lajur kanan yang lebih tinggi atau via Jl. Macan Lindungan.'
-  }
-];
 
 /**
  * Evaluasi status risiko indikatif suatu titik historis berdasarkan
@@ -183,6 +40,27 @@ export function getForecastLevel({ rainMm, thresholdMm, ageMinutes }) {
 }
 
 /**
+ * Mode terkini: aturan yang sama dengan notifikasi bot (potensiBanjir.js).
+ * Prakiraannya satu kota, jadi semua titik berstatus sama; yang membedakan adalah letaknya.
+ */
+function evaluasiTerkini(nilai, ageMinutes) {
+  if (!nilai || !isValidNum(nilai.mm) || !isValidNum(ageMinutes) || ageMinutes > MAX_WEATHER_AGE_MINUTES) {
+    return {
+      level: 'unavailable',
+      label: 'Data tidak tersedia',
+      color: '#64748b',
+      bgClass: 'bg-slate-200 text-slate-700',
+      keterangan: 'Prakiraan hujan tidak tersedia',
+      totalRainMm: null
+    };
+  }
+  const hujan = `Hujan 3 jam tertinggi ~${angkaMm(nilai.mm)} mm, ${nilai.jam} (batas ${AMBANG_3JAM_MM} mm)`;
+  return nilai.potensi
+    ? { level: 'watch', label: 'Potensi genangan', color: '#f59e0b', bgClass: 'bg-amber-400 text-slate-900', keterangan: hujan, totalRainMm: nilai.mm }
+    : { level: 'safe', label: 'Belum ada indikasi', color: '#10b981', bgClass: 'bg-emerald-500 text-white', keterangan: hujan, totalRainMm: nilai.mm };
+}
+
+/**
  * Evaluasi status indikatif suatu titik historis berdasarkan akumulasi hujan dan umur data.
  * Memisahkan mode 'terkini' (pakai prakiraan) vs 'simulasi' (pakai skenario pengguna).
  */
@@ -192,14 +70,12 @@ export function evaluateHotspotRisk(
   intensityMmPerHour,
   musiHighTide,
   ageMinutes = 0,
-  explicitRainMm = null,
-  upcomingPeak = null
+  nilaiHujan = null
 ) {
-  const isSim = explicitRainMm === null && isValidNum(durationHours) && isValidNum(intensityMmPerHour);
-  const simDur = isSim ? Math.max(1, Number(durationHours)) : 1;
-  const totalRainMm = explicitRainMm !== null
-    ? explicitRainMm
-    : (isSim ? Number((simDur * intensityMmPerHour).toFixed(1)) : null);
+  const isSim = isValidNum(durationHours) && isValidNum(intensityMmPerHour);
+  if (!isSim) return evaluasiTerkini(nilaiHujan, ageMinutes);
+  const simDur = Math.max(1, Number(durationHours));
+  const totalRainMm = Number((simDur * intensityMmPerHour).toFixed(1));
 
   const base1hThreshold = hotspot.tidalSensitive && musiHighTide
     ? Math.round(hotspot.thresholdMm * 0.72)
@@ -208,8 +84,9 @@ export function evaluateHotspotRisk(
   // Samakan satuan perbandingan: bila simulasi > 1 jam, skalakan ambang akumulasi N jam
   // (kurva IDF sederhana: 1 jam = 1.0x, 2 jam = 1.6x, 3 jam = 2.1x) agar mm/N jam dibandingkan dengan mm/N jam
   const durationScale = simDur === 1 ? 1 : 1 + (simDur - 1) * 0.6;
-  const effectiveThreshold = isSim ? Math.round(base1hThreshold * durationScale) : base1hThreshold;
-  const unitLabel = isSim ? `${simDur} jam` : '1 jam';
+  const effectiveThreshold = Math.round(base1hThreshold * durationScale);
+  const unitLabel = `${simDur} jam`;
+  const keterangan = `Simulasi ${totalRainMm} mm vs ambang ${effectiveThreshold} mm/${unitLabel}`;
 
   const forecastLevel = getForecastLevel({
     rainMm: totalRainMm,
@@ -227,6 +104,7 @@ export function evaluateHotspotRisk(
       effectiveThreshold,
       base1hThreshold,
       unitLabel,
+      keterangan,
       totalRainMm: null
     };
   }
@@ -240,6 +118,7 @@ export function evaluateHotspotRisk(
       effectiveThreshold,
       base1hThreshold,
       unitLabel,
+      keterangan,
       totalRainMm
     };
   }
@@ -253,27 +132,9 @@ export function evaluateHotspotRisk(
       effectiveThreshold,
       base1hThreshold,
       unitLabel,
+      keterangan,
       totalRainMm
     };
-  }
-
-  // Mode terkini: cek puncak hujan 3–12 jam ke depan agar titik tidak tampak hijau polos saat hujan diprakirakan siang/malam
-  if (!isSim && upcomingPeak && Number.isFinite(upcomingPeak.peakMm)) {
-    const peakHit = upcomingPeak.peakMm >= base1hThreshold * 0.5 || upcomingPeak.max3hSum >= base1hThreshold * 0.65 || (upcomingPeak.peakMm >= 5 && upcomingPeak.peakProb >= 70);
-    if (peakHit) {
-      return {
-        level: 'upcoming',
-        forecastLevel: 'nanti',
-        label: `Nanti (${upcomingPeak.peakHour})`,
-        color: '#6366f1',
-        bgClass: 'bg-indigo-100 text-indigo-800 border border-indigo-300',
-        effectiveThreshold,
-        base1hThreshold,
-        unitLabel,
-        totalRainMm,
-        upcomingPeak
-      };
-    }
   }
 
   return {
@@ -285,6 +146,7 @@ export function evaluateHotspotRisk(
     effectiveThreshold,
     base1hThreshold,
     unitLabel,
+    keterangan,
     totalRainMm
   };
 }
@@ -558,14 +420,6 @@ export function getHotspotPassability(estDepthCm, level) {
       shortLabel: 'Tetap cek kondisi jalan',
       badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
       dotColor: '#10b981'
-    };
-  }
-  if (level === 'upcoming') {
-    return {
-      label: 'Pantau hujan nanti — tetap cek kondisi jalan',
-      shortLabel: 'Pantau hujan nanti',
-      badgeClass: 'bg-indigo-50 text-indigo-800 border-indigo-200',
-      dotColor: '#6366f1'
     };
   }
   if (level === 'watch') {

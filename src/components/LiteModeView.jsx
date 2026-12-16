@@ -10,6 +10,7 @@ import {
   getGoogleMapsUrl,
   getGoogleMapsDirectionsUrl,
   HOTSPOT_THRESHOLD_META,
+  teksSumber,
   SAFETY_NOTICE
 } from '../lib/geo';
 import { formatCacheTimestamp } from '../lib/offlineCache';
@@ -365,11 +366,12 @@ export default function LiteModeView({
           </div>
         )}
 
-        {/* Isi Tab: 11 Titik Rawan */}
+        {/* Isi Tab: Titik Rawan */}
         {tab === 'hotspots' && (
           <div className="space-y-2">
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-[11px] text-slate-600">
-              <strong>Sumber:</strong> {HOTSPOT_THRESHOLD_META.sumber_titik}. Ambang mm/1 jam: <em>{HOTSPOT_THRESHOLD_META.sumber_ambang}</em>.
+              <strong>Sumber:</strong> {HOTSPOT_THRESHOLD_META.sumber_titik}. Koordinat jalan: © OpenStreetMap.
+                  {hotspotEvaluations[0] && <span className="block mt-1"><strong>Status sekarang:</strong> {hotspotEvaluations[0].eval.keterangan}.</span>}
             </div>
             {hotspotEvaluations.map((hs) => (
               <div key={hs.id} className="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-sm space-y-1.5">
@@ -385,7 +387,7 @@ export default function LiteModeView({
                     <Car className="w-3 h-3" />
                     {hs.passability.shortLabel}
                   </span>
-                  <span className="text-slate-500">Ambang: {hs.eval.effectiveThreshold} mm/1 jam</span>
+                  <span className="text-slate-500">{teksSumber(hs)}</span>
                 </div>
               </div>
             ))}

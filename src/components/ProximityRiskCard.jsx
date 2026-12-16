@@ -35,7 +35,7 @@ export default function ProximityRiskCard({
   simDuration,
   simIntensity,
   musiHighTide,
-  forecastRainMm,
+  nilaiHujan,
   weatherAgeMinutes,
   onPickTestLocation,
   onFlyTo,
@@ -51,8 +51,8 @@ export default function ProximityRiskCard({
   const nearestHotspots = HISTORICAL_HOTSPOTS.map((hs) => {
     const distKm = haversineKm(lat, lng, hs.lat, hs.lng);
     const currentEval = isSimMode
-      ? evaluateHotspotRisk(hs, simDuration, simIntensity, musiHighTide, 0, null)
-      : evaluateHotspotRisk(hs, null, null, false, weatherAgeMinutes, forecastRainMm);
+      ? evaluateHotspotRisk(hs, simDuration, simIntensity, musiHighTide)
+      : evaluateHotspotRisk(hs, null, null, false, weatherAgeMinutes, nilaiHujan);
     const passability = getHotspotPassability(hs.estDepthCm, currentEval.level);
     return { ...hs, distKm, currentEval, passability };
   })
@@ -161,7 +161,7 @@ export default function ProximityRiskCard({
             </div>
             <p className="text-xs leading-relaxed">
               <strong>{formatDistanceId(closest.distKm)}</strong> dari titik ini ({closest.name}) — status{' '}
-              <strong className="text-amber-300">{closest.currentEval.label}</strong> (estimasi historis jika tergenang: {closest.estDepthCm}).
+              <strong className="text-amber-300">{closest.currentEval.label}</strong>{closest.estDepthCm ? ` (kedalaman yang pernah diberitakan: ${closest.estDepthCm})` : ''}.
             </p>
           </div>
         )}
