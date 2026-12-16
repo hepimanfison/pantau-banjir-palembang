@@ -86,6 +86,33 @@ export default function AboutMethodModal({ isOpen, onClose }) {
             <p className="text-[11px] text-slate-600">
               Pada <strong>Mode Simulasi</strong>, titik yang sensitif terhadap pasang Sungai Musi mengalami penurunan ambang sekitar 28% (misalnya Jl. Basuki Rahmat dari 25 mm menjadi 18 mm) saat opsi <em>Sungai Musi Pasang</em> dicentang.
             </p>
+
+            <div className="pt-2 space-y-2">
+              <p className="text-[11px] font-bold text-slate-800">
+                Kategori Filter Laporan Warga (berdasarkan perkiraan kedalaman air):
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="p-2.5 rounded-xl border border-red-200 bg-red-50/60">
+                  <span className="inline-block w-2.5 h-2.5 rounded-full bg-red-500 mr-1.5" />
+                  <strong>Tinggi:</strong> Genangan sepaha atau lebih (sekitar 70 cm+).
+                </div>
+                <div className="p-2.5 rounded-xl border border-orange-200 bg-orange-50/60">
+                  <span className="inline-block w-2.5 h-2.5 rounded-full bg-orange-500 mr-1.5" />
+                  <strong>Sedang:</strong> Sebetis (~30 cm), selutut (~50 cm), atau kedalaman belum diketahui.
+                </div>
+                <div className="p-2.5 rounded-xl border border-amber-200 bg-amber-50/60">
+                  <span className="inline-block w-2.5 h-2.5 rounded-full bg-amber-400 mr-1.5" />
+                  <strong>Rendah:</strong> Genangan semata kaki (sekitar 10 cm).
+                </div>
+                <div className="p-2.5 rounded-xl border border-slate-200 bg-slate-100/80">
+                  <span className="inline-block w-2.5 h-2.5 rounded-full bg-slate-400 mr-1.5" />
+                  <strong>Sudah Surut:</strong> Dikonfirmasi surut oleh &ge; 2 warga atau ditandai surut oleh pengelola.
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-600">
+                Laporan baru berlaku <strong>3 jam</strong> di peta utama, diperpanjang <strong>+2 jam</strong> tiap ada konfirmasi <em>Masih Banjir</em>, dan otomatis hilang dari peta utama setelah kedaluwarsa.
+              </p>
+            </div>
           </section>
 
           {/* Privasi & Kontak */}

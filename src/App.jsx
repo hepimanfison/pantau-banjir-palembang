@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Waves, PanelLeft, X, Shield, ChevronLeft, ChevronRight, Layers,
-  ChevronDown, MapPin, ShieldCheck, CloudRain, PlusCircle, Crosshair, Navigation, Car, AlertTriangle, Info
+  ChevronDown, MapPin, ShieldCheck, CloudRain, PlusCircle, Crosshair, Navigation, Car, AlertTriangle, Info, HeartPulse
 } from 'lucide-react';
 import FloodMap from './components/FloodMap';
 import WeatherWidget from './components/WeatherWidget';
@@ -12,6 +12,7 @@ import RainSimulatorPanel from './components/RainSimulatorPanel';
 import ProximityRiskCard from './components/ProximityRiskCard';
 import LocationSearchBar from './components/LocationSearchBar';
 import AboutMethodModal from './components/AboutMethodModal';
+import PostFloodHealthModal from './components/PostFloodHealthModal';
 import { DataService } from './lib/dataService';
 import { isSupabaseConfigured } from './lib/supabase';
 import {
@@ -59,6 +60,7 @@ export default function App() {
 
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [aboutModalOpen, setAboutModalOpen] = useState(false);
+  const [healthModalOpen, setHealthModalOpen] = useState(false);
   const [isPickMode, setIsPickMode] = useState(false);
   const [pickPurpose, setPickPurpose] = useState('report'); // 'report' | 'proximity'
   const [pickedCoords, setPickedCoords] = useState(null);
@@ -407,15 +409,16 @@ export default function App() {
 
           <div className="hidden xl:flex items-center gap-1 overflow-x-auto py-0.5">
             {[
-              { id: 'all', label: 'Semua' },
-              { id: 'high', label: 'Tinggi', dot: 'bg-red-500' },
-              { id: 'medium', label: 'Sedang', dot: 'bg-orange-500' },
-              { id: 'low', label: 'Rendah', dot: 'bg-amber-400' },
-              { id: 'receded', label: 'Sudah Surut', dot: 'bg-slate-400' }
+              { id: 'all', label: 'Semua', tip: 'Tampilkan semua laporan warga yang masih berlaku' },
+              { id: 'high', label: 'Tinggi', dot: 'bg-red-500', tip: 'Laporan Tinggi: genangan sepaha atau lebih (~70 cm+)' },
+              { id: 'medium', label: 'Sedang', dot: 'bg-orange-500', tip: 'Laporan Sedang: sebetis (~30 cm), selutut (~50 cm), atau kedalaman belum diketahui' },
+              { id: 'low', label: 'Rendah', dot: 'bg-amber-400', tip: 'Laporan Rendah: genangan semata kaki (~10 cm)' },
+              { id: 'receded', label: 'Sudah Surut', dot: 'bg-slate-400', tip: 'Sudah Surut: dikonfirmasi surut oleh ≥ 2 warga atau ditinjau pengelola' }
             ].map((f) => (
               <button
                 key={f.id}
                 type="button"
+                title={f.tip}
                 onClick={() => setActiveFilter(f.id)}
                 className={`px-2.5 py-1.5 rounded-lg text-xs whitespace-nowrap flex items-center gap-1 transition ${
                   activeFilter === f.id ? 'bg-slate-900 text-white font-semibold' : 'bg-slate-100 text-slate-700 hover:bg-slate-200 font-medium'
@@ -443,15 +446,26 @@ export default function App() {
               <span className={`text-xs font-bold ${weatherAlert.headerText}`}>{weatherAlert.shortLabel}</span>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setAboutModalOpen(true)}
-            aria-label="Tentang dan Metode"
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition shrink-0"
-          >
-            <Info className="w-3.5 h-3.5 text-blue-600" />
-            <span className="hidden sm:inline">Tentang &amp; Metode</span>
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setHealthModalOpen(true)}
+              aria-label="Panduan Kesehatan Pascabanjir"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-semibold transition shrink-0"
+            >
+              <HeartPulse className="w-3.5 h-3.5 text-emerald-600" />
+              <span className="hidden sm:inline">Kesehatan</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setAboutModalOpen(true)}
+              aria-label="Tentang dan Metode"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition shrink-0"
+            >
+              <Info className="w-3.5 h-3.5 text-blue-600" />
+              <span className="hidden sm:inline">Tentang &amp; Metode</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -729,6 +743,17 @@ export default function App() {
       />
 
       <AboutMethodModal isOpen={aboutModalOpen} onClose={() => setAboutModalOpen(false)} />
+
+      <PostFloodHealthModal
+        isOpen={healthModalOpen}
+        onClose={() => setHealthModalOpen(false)}
+        reports={reports}
+        userLocation={userLocation}
+        onFlyTo={(lat, lng) => {
+          setLayerVisibility((prev) => ({ ...prev, facilities: true }));
+          setFlyTarget({ lat, lng, zoom: 15, ts: Date.now() });
+        }}
+      />
 
       {/* Login Admin Modal */}
       {loginModalOpen && (
