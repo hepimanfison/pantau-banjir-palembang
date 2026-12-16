@@ -134,7 +134,7 @@ describe('JingokBanyu Menu & Modal Smoke Tests', () => {
     );
 
     expect(drawnCanvasTexts.some((t) => t.includes('SEKITAR PALEMBANG'))).toBe(true);
-    expect(drawnCanvasTexts.some((t) => t.includes('Berlaku sampai') && t.includes('WIB'))).toBe(true);
+    expect(drawnCanvasTexts.some((t) => /Berlaku sampai \d{1,2} [A-Za-z]+, \d{2}\.\d{2} WIB/.test(t))).toBe(true);
     expect(drawnCanvasTexts.some((t) => t.includes('Pemulutan'))).toBe(true);
     expect(drawnCanvasTexts.some((t) => t.includes('Peringatan Lama Sudah Habis'))).toBe(false);
   });
