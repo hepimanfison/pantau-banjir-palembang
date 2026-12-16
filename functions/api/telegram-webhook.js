@@ -59,9 +59,12 @@ async function supabaseRest(env, path, { method = 'GET', body, prefer } = {}) {
   }
   const headers = {
     apikey: serviceKey,
-    Authorization: `Bearer ${serviceKey}`,
     'Content-Type': 'application/json'
   };
+  // Legacy service_role JWT butuh Authorization: Bearer, sedangkan sb_secret_... hanya dikirim di header apikey
+  if (!serviceKey.startsWith('sb_secret_')) {
+    headers.Authorization = `Bearer ${serviceKey}`;
+  }
   if (prefer) headers.Prefer = prefer;
 
   const res = await fetch(`${baseUrl}/rest/v1/${path}`, {

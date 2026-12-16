@@ -40,13 +40,16 @@ function formatWib(date = new Date()) {
 async function supabaseRest(env, path, { method = 'GET', body } = {}) {
   const baseUrl = env.SUPABASE_URL || env.VITE_SUPABASE_URL;
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
+  const headers = {
+    apikey: serviceKey,
+    'Content-Type': 'application/json'
+  };
+  if (!serviceKey.startsWith('sb_secret_')) {
+    headers.Authorization = `Bearer ${serviceKey}`;
+  }
   const res = await fetch(`${baseUrl}/rest/v1/${path}`, {
     method,
-    headers: {
-      apikey: serviceKey,
-      Authorization: `Bearer ${serviceKey}`,
-      'Content-Type': 'application/json'
-    },
+    headers,
     body: body ? JSON.stringify(body) : undefined
   });
   const text = await res.text();
