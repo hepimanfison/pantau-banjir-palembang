@@ -95,7 +95,7 @@ export default function App() {
   const [adminLoggedIn, setAdminLoggedIn] = useState(false);
   const [showAdminDashboard, setShowAdminDashboard] = useState(false);
   const [loginModalOpen, setLoginModalOpen] = useState(false);
-  const [loginEmail, setLoginEmail] = useState('petugas@palembang.go.id');
+  const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [loginError, setLoginError] = useState('');
 
@@ -1137,12 +1137,12 @@ export default function App() {
             </div>
             <form onSubmit={handleAdminLogin} className="p-5 space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Email Pengelola</label>
-                <input type="email" required value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs" />
+                <label htmlFor="login-email" className="block text-xs font-semibold text-slate-700 mb-1">Email Pengelola</label>
+                <input id="login-email" type="email" autoComplete="username" placeholder="Email akun pengelola" required value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs" />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Password / PIN *</label>
-                <input type="password" required value={loginPassword} onChange={(e) => setLoginPassword(e.target.value)} placeholder="Masukkan password..." className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs" />
+                <label htmlFor="login-password" className="block text-xs font-semibold text-slate-700 mb-1">Password</label>
+                <input id="login-password" type="password" autoComplete="current-password" required value={loginPassword} onChange={(e) => setLoginPassword(e.target.value)} placeholder="Masukkan password..." className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs" />
                 {!isSupabaseConfigured && (
                   <p className="text-[11px] text-slate-400 mt-1">PIN simulasi lokal: <code>admin123</code></p>
                 )}

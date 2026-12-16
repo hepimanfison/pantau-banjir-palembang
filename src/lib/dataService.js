@@ -484,7 +484,7 @@ export const DataService = {
       return data.session;
     }
     if (password === 'admin123') {
-      return { user: { email: email || 'petugas@palembang.go.id' } };
+      return { user: { email: email || 'pengelola@lokal.test' } };
     }
     throw new Error('PIN salah. Gunakan PIN simulasi default: admin123');
   },
