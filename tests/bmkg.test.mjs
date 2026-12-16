@@ -180,3 +180,21 @@ const dangerousRoute = HISTORICAL_HOTSPOTS.some((h) =>
 assert.equal(dangerousRoute, false, 'Saran berbahaya lajur tengah tidak boleh ada lagi');
 
 console.log('ALL EXTENDED BMKG + REGION + ROUTE TESTS PASSED (7/7)');
+
+// Tes 8: Empat kasus klasifikasi wilayah BMKG yang diminta
+const caseIlirBarat = classifyBmkgAlertRegion({ areaDesc: 'Ilir Barat I' });
+assert.equal(caseIlirBarat.label, 'Palembang terdampak');
+
+const caseBanyuasin = classifyBmkgAlertRegion({ areaDesc: 'Banyuasin I' });
+assert.equal(caseBanyuasin.label, 'Sekitar Palembang');
+
+const caseRambutan = classifyBmkgAlertRegion({ areaDesc: 'Rambutan' });
+assert.equal(caseRambutan.label, 'Sekitar Palembang');
+
+const caseTulungSelapan = classifyBmkgAlertRegion({ areaDesc: 'Tulung Selapan' });
+assert.equal(caseTulungSelapan.label, 'Wilayah Sumsel lain');
+
+const caseCombined = classifyBmkgAlertRegion({ areaDesc: 'Ilir Barat I, Banyuasin I' });
+assert.equal(caseCombined.label, 'Palembang terdampak');
+
+console.log('ALL 4 EXPLICIT BMKG REGION CASES PASSED (Ilir Barat I, Banyuasin I/Rambutan, Tulung Selapan, Ilir Barat I + Banyuasin I)');

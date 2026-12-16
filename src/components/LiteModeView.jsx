@@ -199,8 +199,7 @@ export default function LiteModeView({
                 </span>
               </div>
               <p className="text-[11px] leading-snug">
-                Estimasi puncak pasang: <strong>~{weather.musiTide.peakHourLabel}</strong>{' '}
-                <span className="text-slate-600">(tinggi {weather.musiTide.highWindowLabel})</span>
+                Estimasi puncak pasang: <strong>{weather.musiTide.peakRangeLabel || `sekitar ${weather.musiTide.peakHourLabel}`}</strong>
               </p>
               {weather.musiTide.rainOverlap && (
                 <p className="text-[10px] font-semibold text-orange-900 leading-snug">

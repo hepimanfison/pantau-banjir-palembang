@@ -190,10 +190,13 @@ function computeMusiTide(marineData, todayStr, nowHourNum, rainWindow, upcomingP
   const range = Math.max(0.1, peak.heightM - low.heightM);
   const highThreshold = peak.heightM - range * 0.2;
   const highHours = shiftedToday.filter((pt) => pt.heightM >= highThreshold);
+  const peakStartH = (peak.hour + 23) % 24;
+  const peakEndH = (peak.hour + 1) % 24;
+  const peakRangeLabel = `sekitar ${String(peakStartH).padStart(2, '0')}.00–${String(peakEndH).padStart(2, '0')}.00 WIB`;
   const highWindowLabel =
     highHours.length >= 2
       ? `${String(highHours[0].hour).padStart(2, '0')}.00–${String(highHours[highHours.length - 1].hour).padStart(2, '0')}.00 WIB`
-      : peak.hourLabel;
+      : peakRangeLabel;
 
   // Tren pasang saat ini
   const currIdx = shiftedToday.findIndex((pt) => pt.hour >= nowHourNum);
@@ -221,13 +224,14 @@ function computeMusiTide(marineData, todayStr, nowHourNum, rainWindow, upcomingP
     const rainH = parseHourNumber(rainCandidate.hourLabel);
     if (rainH !== null && Math.abs(rainH - peak.hour) <= 2) {
       rainOverlap = true;
-      overlapMessage = `Puncak hujan (${rainCandidate.hourLabel}) berdekatan dengan estimasi pasang tertinggi Musi (${peak.hourLabel}) — aliran drainase ke Musi berpotensi melambat.`;
+      overlapMessage = `Puncak hujan (${rainCandidate.hourLabel}) berdekatan dengan estimasi pasang tertinggi Musi (${peakRangeLabel}) — aliran drainase ke Musi berpotensi melambat.`;
     }
   }
 
   return {
     peakHour: peak.hour,
     peakHourLabel: peak.hourLabel,
+    peakRangeLabel,
     peakHeightM: peak.heightM,
     highWindowLabel,
     trend,

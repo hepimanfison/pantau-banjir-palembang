@@ -208,7 +208,7 @@ function PlacePickerField({ label, value, onSelect, onUseGps, showGps, onToast }
       </div>
 
       {open && results.length > 0 && (
-        <div className="absolute z-30 mt-1 w-full bg-white border border-slate-200 rounded-xl shadow-xl max-h-52 overflow-y-auto">
+        <div className="mt-1.5 w-full bg-white border border-slate-200 rounded-xl shadow-lg max-h-56 overflow-y-auto">
           {results.map((item) => (
             <button
               key={item.id || `${item.lat}-${item.lng}`}

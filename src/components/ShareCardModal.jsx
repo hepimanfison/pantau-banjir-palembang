@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, Share2, Download, MessageCircle } from 'lucide-react';
 import { buildWhatsAppShareUrl } from '../lib/geo';
+import { classifyBmkgAlertRegion } from '../lib/bmkgRegion';
 
 function wrapText(ctx, text, x, y, maxWidth, lineHeight, maxLines = 3) {
   const words = String(text || '').split(/\s+/);

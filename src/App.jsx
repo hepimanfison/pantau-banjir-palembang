@@ -18,6 +18,7 @@ import LiteModeView from './components/LiteModeView';
 import ArchiveModal from './components/ArchiveModal';
 import RouteCheckModal from './components/RouteCheckModal';
 import ShareCardModal from './components/ShareCardModal';
+import ErrorBoundary from './components/ErrorBoundary';
 import {
   getSavedLiteMode,
   saveLiteMode,
@@ -1090,14 +1091,16 @@ export default function App() {
         onToast={showToast}
       />
 
-      <ShareCardModal
-        isOpen={shareModalOpen}
-        onClose={() => setShareModalOpen(false)}
-        weather={weather}
-        weatherAlert={weatherAlert}
-        reports={reports}
-        onToast={showToast}
-      />
+      <ErrorBoundary inline label="Kartu Share" onReset={() => setShareModalOpen(false)}>
+        <ShareCardModal
+          isOpen={shareModalOpen}
+          onClose={() => setShareModalOpen(false)}
+          weather={weather}
+          weatherAlert={weatherAlert}
+          reports={reports}
+          onToast={showToast}
+        />
+      </ErrorBoundary>
 
       {/* Login Admin Modal */}
       {loginModalOpen && (
