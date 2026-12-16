@@ -198,7 +198,7 @@ export async function onRequestPost(context) {
       const tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chat_id: chatId, text })
+        body: JSON.stringify({ chat_id: chatId, text, link_preview_options: { is_disabled: true } })
       });
       if (!tgRes.ok) {
         failedCount += 1;

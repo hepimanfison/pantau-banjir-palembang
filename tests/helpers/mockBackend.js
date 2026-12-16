@@ -27,7 +27,9 @@ export function createBackend() {
   const usedTokens = new Set();
   let n = 0;
   let ip = '203.0.113.1';
-  const state = { ip: (v) => { ip = v; }, bmkg: [], telegramOk: () => true };
+  const state = { ip: (v) => { ip = v; }, bmkg: [], telegramOk: () => true,
+    gemini: () => new Response(JSON.stringify({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'Ringkasan.' }] } }] })),
+    cuaca: () => new Response('{}', { status: 429 }) };
   const json = (x, status = 200) => new Response(JSON.stringify(x), { status });
 
   const matches = (params) => (row) =>
@@ -95,8 +97,9 @@ export function createBackend() {
     }
     if (url.hostname === 'generativelanguage.googleapis.com') {
       log.gemini.push(opts.body);
-      return json({ candidates: [{ content: { parts: [{ text: 'Ringkasan.' }] } }] });
+      return state.gemini();
     }
+    if (url.hostname === 'api.open-meteo.com') return state.cuaca(url);
     if (url.hostname === 'db.test') {
       if (url.pathname.startsWith('/auth/v1/user')) {
         const who = opts.headers.Authorization;
