@@ -1,4 +1,5 @@
 import { classifyBmkgAlertRegion } from '../../src/lib/bmkgRegion.js';
+import { ambilNilaiHujan, angkaMm, titikRawanDalamRadius } from '../../src/lib/potensiBanjir.js';
 
 /**
  * Cloudflare Pages Function: Webhook Bot Telegram + AI Agent Gemini (Free Tier)
@@ -109,6 +110,23 @@ function kategoriHujan(mmPerJam) {
   return mmPerJam < 20 ? 'hujan lebat' : 'hujan sangat lebat';
 }
 
+function kalimatPotensi(nilai, titik) {
+  if (!titik.length) return 'tidak ada titik rawan terdata dalam radius ini';
+  if (!nilai) return 'data prakiraan sedang tidak tersedia';
+  return nilai.potensi
+    ? `ADA, sekitar ${nilai.jam} (~${angkaMm(nilai.mm)} mm dalam 3 jam) di ${titik.length} titik rawan`
+    : 'belum terlihat dalam 6 jam ke depan (bukan jaminan bebas genangan)';
+}
+
+// Warga perlu tahu kalau radiusnya tidak memuat titik rawan, karena peringatan potensi tidak akan terkirim
+function kalimatCakupan(titik, radiusKm) {
+  return titik.length
+    ? `🟡 Radius ${radiusKm} km ini memuat ${titik.length} titik rawan. Bot memberi tahu Anda kalau ada potensi genangan di sana atau warga melaporkan genangan.`
+    : `⚠️ Belum ada titik rawan terdata dalam radius ${radiusKm} km ini, jadi bot hanya memberi tahu jika warga melaporkan genangan. Coba radius lebih besar kalau mau cakupan lebih luas.`;
+}
+
+const INFO_BMKG = 'Mau peringatan cuaca BMKG untuk Palembang juga? Ketik /bmkg';
+
 export function ringkasCuaca(data) {
   const kini = data?.current?.precipitation;
   if (typeof kini !== 'number') return null;
@@ -174,7 +192,7 @@ async function supabaseRest(env, path, { method = 'GET', body, prefer } = {}) {
 }
 
 // Nama pengguna, label lokasi, dan nama lokasi dari warga TIDAK dikirim ke Gemini.
-async function generateGeminiSummary(env, { radiusKm, nearbyReports, bmkgAlerts, cuaca, userQuestion }) {
+async function generateGeminiSummary(env, { radiusKm, nearbyReports, bmkgAlerts, cuaca, potensi, userQuestion }) {
   const apiKey = env.GEMINI_API_KEY;
   if (!apiKey) return null;
 
@@ -197,6 +215,7 @@ Tulis rangkuman singkat (maksimal 5 kalimat, bahasa Indonesia santai & jelas, ta
 - Radius pantauan: ${radiusKm} km
 - Waktu cek: ${formatWib()}
 - Cuaca Kota Palembang (perkiraan model, bukan pengamatan): ${cuaca ? `sekarang ${cuaca.sekarang}; 3 jam ke depan ${cuaca.nanti}` : 'data sedang tidak tersedia'}
+- Potensi genangan di titik rawan dalam radius (perkiraan): ${potensi}
 - Laporan warga sekitar:
 ${reportsFact}
 - Peringatan BMKG:
@@ -345,8 +364,8 @@ export async function onRequestPost(context) {
             longitude: roundTo100m(item.longitude),
             radius_km: radiusKm,
             notify_reports: true,
-            notify_bmkg: true,
-            notify_model: false,
+            notify_bmkg: false,
+            notify_model: true,
             is_paused: false
           }
         });
@@ -362,7 +381,7 @@ export async function onRequestPost(context) {
 
         await sendTelegram(botToken, 'sendMessage', {
           chat_id: chatId,
-          text: `Halo ${firstName}! Notifikasi banjir untuk "${item.label || 'Lokasi Utama'}" (radius ${radiusKm} km) sudah aktif.\n\nKoordinat disimpan dibulatkan ~100 m demi privasi.\nKetik /cek untuk rangkuman kondisi sekitar, /lapor untuk kirim laporan genangan, /daftar untuk lihat lokasi, /jeda untuk jeda, atau /hapus_semua untuk berhenti.\n\nPeta lengkap: ${SITE_URL}`
+          text: `Halo ${firstName}! Notifikasi banjir untuk "${item.label || 'Lokasi Utama'}" (radius ${radiusKm} km) sudah aktif.\n\n${kalimatCakupan(titikRawanDalamRadius(item.latitude, item.longitude, radiusKm), radiusKm)}\n${INFO_BMKG}\n\nKoordinat disimpan dibulatkan ~100 m demi privasi.\nKetik /cek untuk rangkuman kondisi sekitar, /lapor untuk kirim laporan genangan, /daftar untuk lihat lokasi, /jeda untuk jeda, atau /hapus_semua untuk berhenti.\n\nPeta lengkap: ${SITE_URL}`
         });
       } else if (data === 'lapor_batal' && chatId) {
         await supabaseRest(env, `telegram_pending_setup?telegram_chat_id=eq.${chatId}`, {
@@ -567,13 +586,18 @@ export async function onRequestPost(context) {
             longitude: parsed.lng,
             radius_km: parsed.radius,
             notify_reports: true,
-            notify_bmkg: true,
-            notify_model: false,
+            notify_bmkg: false,
+            notify_model: true,
             is_paused: false
           }
         });
 
-        const { reports, bmkgAlerts } = await fetchActiveReportsAndBmkg(env, origin);
+        const titik = titikRawanDalamRadius(parsed.lat, parsed.lng, parsed.radius);
+        const [{ reports, bmkgAlerts }, cuaca, nilai] = await Promise.all([
+          fetchActiveReportsAndBmkg(env, origin),
+          fetchCuaca(),
+          ambilNilaiHujan()
+        ]);
         const nearbyReports = reports
           .map((r) => ({ ...r, distKm: haversineKm(parsed.lat, parsed.lng, r.latitude, r.longitude) }))
           .filter((r) => r.distKm <= parsed.radius);
@@ -581,7 +605,9 @@ export async function onRequestPost(context) {
         const aiSummary = await generateGeminiSummary(env, {
           radiusKm: parsed.radius,
           nearbyReports,
-          bmkgAlerts
+          bmkgAlerts,
+          cuaca,
+          potensi: kalimatPotensi(nilai, titik)
         });
 
         const headerActive =
@@ -590,19 +616,22 @@ export async function onRequestPost(context) {
 
         const howItWorks =
           `\n\n📌 Cara kerja bot ini:\n` +
-          `• Otomatis mengirim pesan jika minimal 3 warga berbeda melaporkan genangan dalam radius ${parsed.radius} km atau peringatan dini BMKG untuk Palembang.\n` +
-          `• Anti-spam: laporan warga maks 1 pesan per kejadian tiap 2 jam; tiap peringatan BMKG dikirim sekali.\n` +
+          `${kalimatCakupan(titik, parsed.radius)}\n` +
+          `• Anti-spam: potensi genangan maks 1 pesan tiap 12 jam, laporan warga maks 1 pesan per kejadian tiap 2 jam.\n` +
+          `• ${INFO_BMKG}\n` +
           `• Kamu juga bisa langsung chat/tanya kondisi banjir kapan saja.\n\n` +
           `⚙️ Perintah cepat:\n` +
           `/lapor — Laporkan genangan langsung dari Telegram\n` +
           `/cek — Cek kondisi sekitar sekarang\n` +
           `/daftar — Lihat lokasi pantauan\n` +
+          `/bmkg — Nyalakan/matikan peringatan BMKG\n` +
           `/jeda — Jeda notifikasi sementara\n` +
           `/hapus_semua — Berhenti & hapus data\n\n` +
           `🗺️ Peta lengkap: ${SITE_URL}`;
 
         const fallbackBody =
           `Kondisi saat dicek (${formatWib()}):\n` +
+          `• Potensi genangan: ${kalimatPotensi(nilai, titik)}\n` +
           `• Laporan warga dalam ${parsed.radius} km: ${nearbyReports.length} laporan aktif.\n` +
           `• Peringatan BMKG Palembang: ${bmkgAlerts.length > 0 ? bmkgAlerts[0].title : 'Tidak ada peringatan aktif.'}\n` +
           `Catatan: Proyek warga independen (bukan kanal resmi Pemkot/BPBD/BMKG). Tetap cek kondisi jalan sebelum berangkat.`;
@@ -621,7 +650,7 @@ export async function onRequestPost(context) {
           `(Proyek warga independen • Bukan kanal resmi Pemkot/BPBD/BMKG)\n\n` +
           `📌 Cara kerja bot ini:\n` +
           `1. Daftarkan lokasi pantauan (Rumah/Kantor) & radius (1, 2, atau 5 km).\n` +
-          `2. Bot otomatis mengirim notifikasi jika ada beberapa laporan genangan warga di sekitar lokasi Anda atau peringatan dini BMKG Palembang.\n` +
+          `2. Bot otomatis mengirim notifikasi jika ada potensi genangan di titik rawan dalam radius Anda, atau beberapa warga melaporkan genangan. Peringatan BMKG opsional: ketik /bmkg.\n` +
           `3. Anda bisa mengetik /cek atau langsung chat pertanyaan singkat untuk rangkuman kondisi terbaru.\n\n` +
           `📍 Mulai daftar lokasi sekarang:\n` +
           `• Kirim lokasi langsung di chat ini (ikon klip 📎 → Location), ATAU\n` +
@@ -630,6 +659,7 @@ export async function onRequestPost(context) {
           `/lapor — Laporkan genangan langsung dari Telegram\n` +
           `/cek — Rangkuman kondisi sekitar sekarang\n` +
           `/daftar — Lihat lokasi yang dipantau\n` +
+          `/bmkg — Nyalakan/matikan peringatan BMKG\n` +
           `/jeda — Jeda notifikasi sementara\n` +
           `/lanjut — Aktifkan kembali notifikasi\n` +
           `/hapus — Hapus lokasi terakhir\n` +
@@ -676,6 +706,30 @@ export async function onRequestPost(context) {
       return new Response('OK');
     }
 
+    // 3c. Perintah /bmkg: pilihan sendiri, mati secara default
+    if (/^\/bmkg(@\w+)?$/i.test(text)) {
+      const semua =
+        (await supabaseRest(env, `telegram_subscriptions?telegram_chat_id=eq.${chatId}&select=id,notify_bmkg,is_paused`)) || [];
+      const nyala = !semua.some((s) => s.notify_bmkg);
+      if (semua.length) {
+        await supabaseRest(env, `telegram_subscriptions?telegram_chat_id=eq.${chatId}`, {
+          method: 'PATCH',
+          body: { notify_bmkg: nyala, updated_at: new Date().toISOString() }
+        });
+      }
+      let balasan = '🔕 Peringatan BMKG dimatikan. Peringatan potensi genangan dan laporan warga tetap aktif.\nKetik /bmkg untuk menyalakan lagi.';
+      if (!semua.length) {
+        balasan = 'Daftarkan lokasi dulu ya: kirim lokasi di chat ini (📎 → Location), lalu ketik /bmkg lagi.';
+      } else if (nyala) {
+        balasan =
+          '🔔 Peringatan BMKG untuk Palembang dinyalakan. Tiap peringatan dikirim sekali; saat musim hujan bisa beberapa kali sehari.\n' +
+          'Kalau sekarang ada yang aktif, pesannya masuk dalam sekitar 15 menit.\nKetik /bmkg lagi untuk mematikan.' +
+          (semua.every((s) => s.is_paused) ? '\n\n⏸️ Notifikasi Anda sedang dijeda. Ketik /lanjut supaya pesan terkirim.' : '');
+      }
+      await sendTelegram(botToken, 'sendMessage', { chat_id: chatId, text: balasan });
+      return new Response('OK');
+    }
+
     // 4. Perintah /daftar
     if (text === '/daftar') {
       const subs =
@@ -701,7 +755,7 @@ export async function onRequestPost(context) {
 
       await sendTelegram(botToken, 'sendMessage', {
         chat_id: chatId,
-        text: `Daftar lokasi pantauan ${firstName}:\n${list}\n\nKetik /cek untuk rangkuman kondisi sekarang, /jeda untuk menjeda, atau /hapus_semua untuk menghapus semua.`
+        text: `Daftar lokasi pantauan ${firstName}:\n${list}\n\nPeringatan BMKG: ${subs.some((s) => s.notify_bmkg) ? 'nyala' : 'mati'} (ketik /bmkg untuk mengubah)\n\nKetik /cek untuk rangkuman kondisi sekarang, /jeda untuk menjeda, atau /hapus_semua untuk menghapus semua.`
       });
       return new Response('OK');
     }
@@ -768,7 +822,15 @@ export async function onRequestPost(context) {
       radius_km: 5
     };
 
-    const [{ reports, bmkgAlerts }, cuaca] = await Promise.all([fetchActiveReportsAndBmkg(env, origin), fetchCuaca()]);
+    const [{ reports, bmkgAlerts }, cuaca, nilai] = await Promise.all([
+      fetchActiveReportsAndBmkg(env, origin),
+      fetchCuaca(),
+      ambilNilaiHujan()
+    ]);
+    const potensi = kalimatPotensi(
+      nilai,
+      titikRawanDalamRadius(primarySub.latitude, primarySub.longitude, primarySub.radius_km)
+    );
     const nearbyReports = reports
       .map((r) => ({ ...r, distKm: haversineKm(primarySub.latitude, primarySub.longitude, r.latitude, r.longitude) }))
       .filter((r) => r.distKm <= primarySub.radius_km);
@@ -778,6 +840,7 @@ export async function onRequestPost(context) {
       nearbyReports,
       bmkgAlerts,
       cuaca,
+      potensi,
       userQuestion: text.startsWith('/cek') ? '' : text
     });
 
@@ -785,6 +848,7 @@ export async function onRequestPost(context) {
       `Halo ${firstName}, rangkuman sekitar ${primarySub.label} (radius ${primarySub.radius_km} km, dicek ${formatWib()}):\n` +
       `• Hujan di Palembang sekarang: ${cuaca ? cuaca.sekarang : 'data sedang tidak tersedia'}\n` +
       (cuaca ? `• 3 jam ke depan: ${cuaca.nanti}\n` : '') +
+      `• Potensi genangan: ${potensi}\n` +
       `• Laporan genangan warga aktif: ${nearbyReports.length}\n` +
       `• Peringatan BMKG Palembang: ${bmkgAlerts.length > 0 ? bmkgAlerts[0].title : 'Tidak ada peringatan aktif'}\n\n` +
       `Sumber: Open-Meteo (perkiraan model), laporan warga & BMKG. Tetap cek kondisi jalan sebelum berangkat.\nPeta: ${SITE_URL}`;

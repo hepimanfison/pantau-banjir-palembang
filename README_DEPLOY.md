@@ -45,6 +45,14 @@
 
 Jalankan `supabase/v2_38_bmkg_sekali.sql` **sebelum** deploy kode V2.38. Tiap nomor peringatan BMKG dikirim sekali per akun Telegram, dan dikirim lagi hanya jika BMKG menerbitkan nomor baru atau mengubah masa berlakunya.
 
+## Default Notifikasi: Potensi Banjir (V2.40)
+
+Jalankan `supabase/v2_40_potensi_default.sql` **sebelum** deploy kode V2.40.
+
+- **Default**: potensi genangan di titik rawan dalam radius warga, dan laporan warga. **Pilihan**: BMKG, lewat `/bmkg`.
+- **Aturan potensi** (`src/lib/potensiBanjir.js`): prakiraan GFS >= 7 mm dalam 3 jam, dalam 6 jam ke depan, jeda 12 jam.
+- **Uji balik** Des 2025 - Des 2026 terhadap 8 hari banjir dari berita: 5 tertangkap, sekitar 40 hari peringatan setahun. Aturan dipilih dari data yang sama, jadi kinerja sebenarnya bisa lebih rendah. Tinjau ulang setelah satu musim hujan.
+
 ## Penjadwal 15 Menit (Cloudflare Worker)
 
 Folder `worker-jadwal/` berisi Worker terpisah bernama `jingokbanyu-jadwal`. Tiap 15 menit (menit 7, 22, 37, 52) Worker ini:

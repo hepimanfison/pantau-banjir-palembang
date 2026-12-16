@@ -73,7 +73,7 @@ export default function TelegramAlertModal({
                 Notifikasi Banjir via Telegram
               </h2>
               <p className="text-[11px] text-sky-100">
-                Gratis • Peringatan laporan warga &amp; BMKG di sekitar lokasi Anda
+                Gratis • Potensi genangan &amp; laporan warga di sekitar lokasi Anda
               </p>
             </div>
           </div>
@@ -91,7 +91,7 @@ export default function TelegramAlertModal({
           <div className="bg-sky-50 border border-sky-200 rounded-xl p-3 flex items-start gap-2">
             <Sparkles className="w-4 h-4 text-sky-700 shrink-0 mt-0.5" />
             <p className="text-[11px] text-sky-900 leading-relaxed">
-              Bot akan menyapa nama Telegram Anda dan merangkum kondisi banjir sekitar lokasi pantauan secara personal saat ada <strong>beberapa laporan warga</strong> atau <strong>peringatan BMKG Palembang</strong>.
+              Bot akan menyapa nama Telegram Anda dan merangkum kondisi banjir sekitar lokasi pantauan secara personal saat ada <strong>potensi genangan di titik rawan dalam radius Anda</strong> atau <strong>beberapa laporan warga</strong>. Peringatan BMKG bisa ditambah sendiri dengan mengetik <code>/bmkg</code> di bot.
             </p>
           </div>
 
@@ -205,7 +205,7 @@ export default function TelegramAlertModal({
               Kendali Penuh di Tangan Anda
             </p>
             <p>
-              Laporan warga maksimal 1 pesan per kejadian dalam 2 jam, dan tiap peringatan BMKG hanya dikirim sekali. Di Telegram Anda bisa ketik <code>/cek</code>, <code>/daftar</code>, <code>/jeda</code>, atau <code>/hapus_semua</code> kapan saja.
+              Potensi genangan maksimal 1 pesan tiap 12 jam, dan laporan warga maksimal 1 pesan per kejadian dalam 2 jam. Di Telegram Anda bisa ketik <code>/cek</code>, <code>/daftar</code>, <code>/jeda</code>, atau <code>/hapus_semua</code> kapan saja.
             </p>
           </div>
 

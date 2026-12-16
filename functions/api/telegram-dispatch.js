@@ -1,9 +1,10 @@
 import { verifyAdminJwt } from '../../src/lib/adminAuth.js';
 import { classifyBmkgAlertRegion } from '../../src/lib/bmkgRegion.js';
+import { ambilNilaiHujan, angkaMm, titikRawanDalamRadius } from '../../src/lib/potensiBanjir.js';
 import { purgeOldIdentifiers, cleanupOrphanPhotos } from '../../src/lib/serverSecurity.js';
 
 /**
- * Cloudflare Pages Function: Pengirim Notifikasi Otomatis Bot Telegram (V2.38)
+ * Cloudflare Pages Function: Pengirim Notifikasi Otomatis Bot Telegram (V2.40)
  * Endpoint: POST /api/telegram-dispatch
  * Otorisasi: Bearer <CRON_SECRET> atau JWT Admin (app_metadata.role === 'admin')
  *
@@ -12,11 +13,13 @@ import { purgeOldIdentifiers, cleanupOrphanPhotos } from '../../src/lib/serverSe
  * - Notifikasi bahaya WAJIB memakai template tetap TANPA AI (tidak mengirim nama pengguna
  *   maupun nama lokasi dari warga ke layanan AI / Gemini).
  * - Laporan warga: cooldown 2 jam per kejadian per lokasi.
- * - Peringatan BMKG: SEKALI per pelanggan untuk tiap nomor peringatan (kolom bmkg_sent).
+ * - Potensi banjir (default): prakiraan hujan lebat + ada titik rawan dalam radius warga, jeda 12 jam.
+ * - Peringatan BMKG (pilihan, lewat /bmkg): SEKALI per pelanggan untuk tiap nomor peringatan (kolom bmkg_sent).
  *   Dikirim lagi hanya jika BMKG menerbitkan nomor baru atau mengubah masa berlakunya.
  */
 
 const SITE_URL = 'https://pantau-banjir-palembang.pages.dev';
+const POTENSI_COOLDOWN_MS = 12 * 60 * 60 * 1000; // 12 jam
 const COOLDOWN_MS = 2 * 60 * 60 * 1000; // 2 jam
 
 function haversineKm(lat1, lng1, lat2, lng2) {
@@ -243,6 +246,44 @@ export async function onRequestPost(context) {
       }
     }
 
+    // Potensi banjir: satu pesan per akun, memuat semua lokasi pantauannya yang terdampak
+    const nilai = subs.some((sub) => sub.notify_model) ? await ambilNilaiHujan() : null;
+    const potensiAkun = new Map();
+    if (nilai?.potensi) {
+      for (const sub of subs) {
+        // Kolom belum ada (migrasi V2.40 belum jalan): jangan kirim, supaya tidak berulang tiap 15 menit
+        if (!sub.notify_model || sub.last_potensi_at === undefined) continue;
+        if (sub.last_potensi_at && nowMs - Date.parse(sub.last_potensi_at) < POTENSI_COOLDOWN_MS) continue;
+        const titik = titikRawanDalamRadius(sub.latitude, sub.longitude, sub.radius_km);
+        if (!titik.length) continue;
+        const akun = potensiAkun.get(sub.telegram_chat_id) || { ids: [], label: new Set(), titik: new Map() };
+        akun.ids.push(sub.id);
+        akun.label.add(sub.label);
+        titik.forEach((t) => akun.titik.set(t.id, t.name));
+        potensiAkun.set(sub.telegram_chat_id, akun);
+      }
+    }
+    for (const [chatId, akun] of potensiAkun) {
+      const nama = [...akun.titik.values()];
+      const sisa = nama.length - 4;
+      try {
+        await kirim(
+          chatId,
+          `🟡 Potensi genangan dekat ${[...akun.label].join(', ')}\n` +
+            `Hujan cukup lebat diperkirakan sekitar ${nilai.jam} (~${angkaMm(nilai.mm)} mm dalam 3 jam).\n\n` +
+            `Titik rawan dalam radius pantauan Anda:\n` +
+            nama.slice(0, 4).map((n) => `• ${n}\n`).join('') +
+            (sisa > 0 ? `• dan ${sisa} titik lain\n` : '') +
+            `\nIni perkiraan model cuaca, belum tentu terjadi. Cek kondisi jalan sebelum berangkat.\n${SITE_URL}`,
+          `id=in.(${akun.ids.join(',')})`,
+          { last_potensi_at: new Date().toISOString() }
+        );
+      } catch (err) {
+        failedCount += 1;
+        console.error('Notifikasi potensi ke satu pelanggan gagal:', err?.message);
+      }
+    }
+
     // BMKG dihitung per akun Telegram: peringatannya sekota, jadi orang dengan beberapa lokasi
     // pantauan cukup menerima satu pesan. Tanpa kolom bmkg_sent (migrasi V2.38 belum jalan)
     // lebih baik tidak mengirim daripada mengulang tiap 15 menit.
@@ -277,7 +318,7 @@ export async function onRequestPost(context) {
     }
 
     return new Response(
-      JSON.stringify({ ok: true, sent: sentCount, failed: failedCount, checked_subs: subs.length, clusters: clusters.length, maintenance }),
+      JSON.stringify({ ok: true, sent: sentCount, failed: failedCount, checked_subs: subs.length, clusters: clusters.length, potensi: nilai ? nilai.potensi : 'tidak dicek', hujan_3jam_mm: nilai ? Number(nilai.mm.toFixed(1)) : null, maintenance }),
       { headers: { 'Content-Type': 'application/json' } }
     );
   } catch (err) {
