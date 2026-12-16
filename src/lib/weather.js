@@ -1,3 +1,7 @@
+const OPEN_METEO_MARINE_URL =
+  'https://marine-api.open-meteo.com/v1/marine?latitude=-2.15&longitude=105.05&hourly=sea_level_height_msl&timezone=Asia%2FJakarta&forecast_days=2';
+const MUSI_PHASE_LAG_HOURS = 4; // Estimasi jeda propagasi gelombang pasang dari Muara Sungsang ke Kota Palembang
+
 const OPEN_METEO_URL =
   'https://api.open-meteo.com/v1/forecast?latitude=-2.9761&longitude=104.7754&current=precipitation,rain,weather_code&hourly=precipitation,precipitation_probability&daily=precipitation_sum&past_days=7&timezone=Asia%2FJakarta';
 
@@ -10,6 +14,7 @@ export function buildUnavailableWeather() {
     hourlyForecastMm: [null, null, null],
     rainWindow: null,
     upcomingPeak: null,
+    musiTide: null,
     dailyDates: [],
     dailyRainMm: [],
     bmkgAlerts: [],
@@ -136,6 +141,99 @@ function computeTodayRainWindow(hourly, todayStr, hourPrefix) {
   };
 }
 
+
+function parseHourNumber(label) {
+  if (!label) return null;
+  const m = String(label).match(/^(\d{1,2})/);
+  return m ? Number(m[1]) : null;
+}
+
+function computeMusiTide(marineData, todayStr, nowHourNum, rainWindow, upcomingPeak) {
+  const times = marineData?.hourly?.time;
+  const heights = marineData?.hourly?.sea_level_height_msl;
+  if (!Array.isArray(times) || !Array.isArray(heights) || !times.length) return null;
+
+  // Bangun seri estimasi pasang di Palembang dengan menggeser waktu Muara Sungsang +4 jam
+  const shiftedToday = [];
+  for (let i = 0; i < times.length; i++) {
+    const val = heights[i];
+    if (val === null || val === undefined || !Number.isFinite(Number(val))) continue;
+    const ms = Date.parse(`${times[i]}:00+07:00`);
+    if (!Number.isFinite(ms)) continue;
+    const plgMs = ms + MUSI_PHASE_LAG_HOURS * 3600 * 1000;
+    const plgDate = new Date(plgMs);
+    const plgDay = plgDate.toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+    if (plgDay !== todayStr) continue;
+    const plgHour = Number(
+      plgDate.toLocaleTimeString('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', hour12: false })
+    );
+    shiftedToday.push({
+      hour: plgHour,
+      hourLabel: `${String(plgHour).padStart(2, '0')}.00 WIB`,
+      heightM: Number(Number(val).toFixed(2))
+    });
+  }
+
+  if (shiftedToday.length < 4) return null;
+  shiftedToday.sort((a, b) => a.hour - b.hour);
+
+  let peak = shiftedToday[0];
+  let low = shiftedToday[0];
+  for (const pt of shiftedToday) {
+    if (pt.heightM > peak.heightM) peak = pt;
+    if (pt.heightM < low.heightM) low = pt;
+  }
+
+  const range = Math.max(0.1, peak.heightM - low.heightM);
+  const highThreshold = peak.heightM - range * 0.2;
+  const highHours = shiftedToday.filter((pt) => pt.heightM >= highThreshold);
+  const highWindowLabel =
+    highHours.length >= 2
+      ? `${String(highHours[0].hour).padStart(2, '0')}.00–${String(highHours[highHours.length - 1].hour).padStart(2, '0')}.00 WIB`
+      : peak.hourLabel;
+
+  // Tren pasang saat ini
+  const currIdx = shiftedToday.findIndex((pt) => pt.hour >= nowHourNum);
+  const idxUse = currIdx >= 0 ? currIdx : shiftedToday.length - 1;
+  const currPt = shiftedToday[idxUse];
+  const nextPt = shiftedToday[Math.min(shiftedToday.length - 1, idxUse + 1)];
+  let trend = 'Sedang Surut';
+  if (Math.abs(currPt.hour - peak.hour) <= 1) {
+    trend = 'Mendekati Puncak Pasang';
+  } else if (nextPt.heightM > currPt.heightM + 0.03) {
+    trend = 'Sedang Naik';
+  }
+
+  // Cek apakah puncak hujan hari ini bertepatan (±2 jam) dengan estimasi pasang tertinggi Musi
+  const rainCandidate =
+    rainWindow && (rainWindow.peakMm >= 1 || rainWindow.peakProb >= 60)
+      ? { hourLabel: rainWindow.peakHour, mm: rainWindow.peakMm, prob: rainWindow.peakProb }
+      : upcomingPeak && (upcomingPeak.peakMm >= 1 || upcomingPeak.peakProb >= 60)
+        ? { hourLabel: upcomingPeak.peakHour, mm: upcomingPeak.peakMm, prob: upcomingPeak.peakProb }
+        : null;
+
+  let rainOverlap = false;
+  let overlapMessage = '';
+  if (rainCandidate) {
+    const rainH = parseHourNumber(rainCandidate.hourLabel);
+    if (rainH !== null && Math.abs(rainH - peak.hour) <= 2) {
+      rainOverlap = true;
+      overlapMessage = `Puncak hujan (${rainCandidate.hourLabel}) berdekatan dengan estimasi pasang tertinggi Musi (${peak.hourLabel}) — aliran drainase ke Musi berpotensi melambat.`;
+    }
+  }
+
+  return {
+    peakHour: peak.hour,
+    peakHourLabel: peak.hourLabel,
+    peakHeightM: peak.heightM,
+    highWindowLabel,
+    trend,
+    rainOverlap,
+    overlapMessage,
+    sourceNote: 'Estimasi propagasi (+4 jam) dari model pasang Muara Sungsang (Open-Meteo Marine), bukan sensor AWLR fisik.'
+  };
+}
+
 export async function fetchLiveWeatherAndAlerts() {
   const weather = buildUnavailableWeather();
 
@@ -246,6 +344,20 @@ export async function fetchLiveWeatherAndAlerts() {
     weather.hourlyForecastMm = hourlyForecastMm;
     weather.rainWindow = rainWindow;
     weather.upcomingPeak = upcomingPeak;
+
+    // Ambil estimasi pasang surut Muara Sungsang (Open-Meteo Marine) untuk Sungai Musi
+    try {
+      const mRes = await fetch(OPEN_METEO_MARINE_URL);
+      if (mRes.ok) {
+        const mData = await mRes.json();
+        const nowH = Number(
+          new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', hour12: false })
+        );
+        weather.musiTide = computeMusiTide(mData, todayStr, nowH, rainWindow, upcomingPeak);
+      }
+    } catch {
+      weather.musiTide = null;
+    }
     weather.dailyDates = dailyDates;
     weather.dailyRainMm = dailyRainMm;
     weather.fetchedAtMs = nowMs;

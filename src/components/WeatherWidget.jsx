@@ -6,7 +6,8 @@ import {
   ChevronDown,
   AlertTriangle,
   ExternalLink,
-  Clock
+  Clock,
+  Waves
 } from 'lucide-react';
 import { getWeatherAlertStatus, getWeatherAgeMinutes } from '../lib/weather';
 
@@ -135,6 +136,48 @@ export default function WeatherWidget({ weather, onRefresh, topOffset = 116 }) {
           ) : (
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-[11px] text-slate-600">
               Data cuaca tidak tersedia. Coba muat ulang atau cek langsung situs resmi BMKG.
+            </div>
+          )}
+
+          {/* Indikator Pasang Surut Sungai Musi (Estimasi) */}
+          {weather.musiTide && (
+            <div
+              className={`rounded-xl border p-2.5 text-[11px] space-y-1.5 ${
+                weather.musiTide.rainOverlap
+                  ? 'bg-orange-50 border-orange-300 text-orange-950'
+                  : 'bg-cyan-50/70 border-cyan-200 text-slate-800'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="font-bold text-slate-900 flex items-center gap-1.5">
+                  <Waves className="w-3.5 h-3.5 text-cyan-700 shrink-0" />
+                  Pasang Sungai Musi
+                </span>
+                <span
+                  className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full border ${
+                    weather.musiTide.trend === 'Mendekati Puncak Pasang'
+                      ? 'bg-orange-200 text-orange-950 border-orange-300'
+                      : weather.musiTide.trend === 'Sedang Naik'
+                        ? 'bg-cyan-100 text-cyan-900 border-cyan-300'
+                        : 'bg-white text-slate-600 border-slate-200'
+                  }`}
+                >
+                  {weather.musiTide.trend}
+                </span>
+              </div>
+              <p className="text-[11px] leading-snug">
+                Estimasi puncak pasang: <strong>~{weather.musiTide.peakHourLabel}</strong>{' '}
+                <span className="text-slate-600">(tinggi {weather.musiTide.highWindowLabel})</span>
+              </p>
+              {weather.musiTide.rainOverlap && (
+                <div className="p-2 rounded-lg bg-orange-100/90 border border-orange-300 text-[10px] font-semibold text-orange-950 flex items-start gap-1.5 leading-snug">
+                  <AlertTriangle className="w-3.5 h-3.5 text-orange-700 shrink-0 mt-0.5" />
+                  <span>{weather.musiTide.overlapMessage}</span>
+                </div>
+              )}
+              <p className="text-[9px] text-slate-500 leading-snug">
+                {weather.musiTide.sourceNote}
+              </p>
             </div>
           )}
 
