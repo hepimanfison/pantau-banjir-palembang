@@ -29,5 +29,50 @@
     "tailwindcss": "^3.4.17",
     "vite": "^5.4.10",
     "vitest": "^2.1.9"
+  },
+  "eslintConfig": {
+    "root": true,
+    "env": {
+      "browser": true,
+      "es2022": true,
+      "node": true
+    },
+    "parserOptions": {
+      "ecmaVersion": "latest",
+      "sourceType": "module",
+      "ecmaFeatures": {
+        "jsx": true
+      }
+    },
+    "plugins": [
+      "react"
+    ],
+    "settings": {
+      "react": {
+        "version": "detect"
+      }
+    },
+    "globals": {
+      "caches": "readonly",
+      "crypto": "readonly",
+      "Response": "readonly",
+      "Request": "readonly",
+      "Headers": "readonly",
+      "URL": "readonly",
+      "URLSearchParams": "readonly",
+      "AbortController": "readonly",
+      "fetch": "readonly",
+      "TextEncoder": "readonly",
+      "TextDecoder": "readonly"
+    },
+    "rules": {
+      "no-undef": "error",
+      "react/jsx-uses-react": "error",
+      "react/jsx-uses-vars": "error"
+    },
+    "ignorePatterns": [
+      "dist/",
+      "node_modules/"
+    ]
   }
 }
