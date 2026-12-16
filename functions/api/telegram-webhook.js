@@ -141,7 +141,7 @@ async function generateGeminiSummary(env, { firstName, label, radiusKm, nearbyRe
       ? bmkgAlerts.map((a) => `- ${a.title}`).join('\n')
       : 'Tidak ada peringatan dini BMKG aktif untuk Palembang saat dicek.';
 
-  const prompt = `Kamu adalah asisten bot Telegram untuk proyek warga independen "Pantau Banjir Palembang" (BUKAN kanal resmi Pemkot/BPBD/BMKG).
+  const prompt = `Kamu adalah asisten bot Telegram untuk proyek warga independen "JingokBanyu — Pantau Banjir Palembang" (BUKAN kanal resmi Pemkot/BPBD/BMKG).
 Sapa pengguna dengan ramah memakai nama "${name}".
 Tulis rangkuman singkat (maksimal 5 kalimat, bahasa Indonesia santai & jelas, tanpa markdown rumit) berdasarkan DATA NYATA berikut saja:
 - Lokasi pantauan: ${label} (radius ${radiusKm} km)
@@ -394,7 +394,7 @@ export async function onRequestPost(context) {
         await sendTelegram(botToken, 'sendMessage', {
           chat_id: chatId,
           text:
-            `✅ Terima kasih ${firstName}! Laporan genangan Anda sudah masuk ke peta Pantau Banjir Palembang.\n\n` +
+            `✅ Terima kasih ${firstName}! Laporan genangan Anda sudah masuk ke peta JingokBanyu (Pantau Banjir Palembang).\n\n` +
             `📍 Lokasi: ${locationName}\n` +
             `💧 Perkiraan tinggi air: ${depthInfo.label}\n` +
             `⏱️ Masa tayang: aktif 3 jam (bisa dikonfirmasi warga lain di peta)\n\n` +
@@ -526,7 +526,7 @@ export async function onRequestPost(context) {
         });
 
         const headerActive =
-          `✅ Bot Notifikasi Pantau Banjir Palembang AKTIF!\n\n` +
+          `✅ Bot Notifikasi JingokBanyu (Pantau Banjir Palembang) AKTIF!\n\n` +
           `Halo ${firstName}, lokasi pantauan "${parsed.label}" (radius ${parsed.radius} km) sudah tersimpan.\n\n`;
 
         const howItWorks =
@@ -558,7 +558,7 @@ export async function onRequestPost(context) {
       await sendTelegram(botToken, 'sendMessage', {
         chat_id: chatId,
         text:
-          `👋 Halo ${firstName}! Bot Pantau Banjir Palembang sudah aktif.\n` +
+          `👋 Halo ${firstName}! Bot JingokBanyu (Pantau Banjir Palembang) sudah aktif.\n` +
           `(Proyek warga independen • Bukan kanal resmi Pemkot/BPBD/BMKG)\n\n` +
           `📌 Cara kerja bot ini:\n` +
           `1. Daftarkan lokasi pantauan (Rumah/Kantor) & radius (1, 2, atau 5 km).\n` +
