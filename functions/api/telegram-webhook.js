@@ -42,6 +42,52 @@ function formatWib(date = new Date()) {
   );
 }
 
+
+const DEPTH_MAP = {
+  semata_kaki: { depthCm: 10, severity: 'low', label: 'Semata kaki (~10 cm)' },
+  sebetis: { depthCm: 30, severity: 'medium', label: 'Sebetis (~30 cm)' },
+  selutut: { depthCm: 50, severity: 'medium', label: 'Selutut (~50 cm)' },
+  sepaha_lebih: { depthCm: 70, severity: 'high', label: 'Sepaha atau lebih (~70 cm+)' },
+  tidak_tahu: { depthCm: 25, severity: 'medium', label: 'Tidak tahu kedalaman' }
+};
+
+async function computeReporterHash(env, chatId) {
+  const salt = env.REPORTER_HASH_SALT || env.SUPABASE_SERVICE_ROLE_KEY || 'palembang-tg-salt';
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(salt),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(`tg:${chatId}`));
+  return Array.from(new Uint8Array(sig))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function reverseGeocodePalembang(lat, lng) {
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3000);
+    const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&zoom=16&addressdetails=1`;
+    const res = await fetch(url, {
+      signal: ctrl.signal,
+      headers: { 'User-Agent': 'PantauBanjirPalembang/2.21 (TelegramBot)' }
+    });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const addr = data?.address || {};
+    const parts = [addr.road || addr.neighbourhood || addr.suburb, addr.city_district || addr.village].filter(Boolean);
+    if (parts.length) return parts.join(', ').slice(0, 110);
+    return data?.display_name ? data.display_name.split(',').slice(0, 2).join(',').trim().slice(0, 110) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function sendTelegram(botToken, method, payload) {
   const res = await fetch(`https://api.telegram.org/bot${botToken}/${method}`, {
     method: 'POST',
@@ -256,7 +302,104 @@ export async function onRequestPost(context) {
 
         await sendTelegram(botToken, 'sendMessage', {
           chat_id: chatId,
-          text: `Halo ${firstName}! Notifikasi banjir untuk "${item.label || 'Lokasi Utama'}" (radius ${radiusKm} km) sudah aktif.\n\nKoordinat disimpan dibulatkan ~100 m demi privasi.\nKetik /cek kapan saja untuk rangkuman kondisi sekitar, /daftar untuk lihat lokasi, /jeda untuk jeda, atau /hapus_semua untuk berhenti.\n\nPeta lengkap: ${SITE_URL}`
+          text: `Halo ${firstName}! Notifikasi banjir untuk "${item.label || 'Lokasi Utama'}" (radius ${radiusKm} km) sudah aktif.\n\nKoordinat disimpan dibulatkan ~100 m demi privasi.\nKetik /cek untuk rangkuman kondisi sekitar, /lapor untuk kirim laporan genangan, /daftar untuk lihat lokasi, /jeda untuk jeda, atau /hapus_semua untuk berhenti.\n\nPeta lengkap: ${SITE_URL}`
+        });
+      } else if (data === 'lapor_batal' && chatId) {
+        await supabaseRest(env, `telegram_pending_setup?telegram_chat_id=eq.${chatId}`, {
+          method: 'DELETE'
+        });
+        await sendTelegram(botToken, 'answerCallbackQuery', {
+          callback_query_id: cq.id,
+          text: 'Laporan dibatalkan.'
+        });
+        await sendTelegram(botToken, 'sendMessage', {
+          chat_id: chatId,
+          text: `Siap ${firstName}, pengiriman laporan dibatalkan. Ketik /lapor kapan saja jika ingin melapor lagi.`
+        });
+      } else if (data.startsWith('lapor_') && chatId) {
+        const depthCat = data.slice(6);
+        const depthInfo = DEPTH_MAP[depthCat] || DEPTH_MAP.tidak_tahu;
+
+        const pending = await supabaseRest(
+          env,
+          `telegram_pending_setup?telegram_chat_id=eq.${chatId}&select=*`
+        );
+        const item = pending?.[0];
+        if (!item || !Number.isFinite(Number(item.latitude)) || !Number.isFinite(Number(item.longitude))) {
+          await sendTelegram(botToken, 'answerCallbackQuery', {
+            callback_query_id: cq.id,
+            text: 'Sesi laporan kedaluwarsa. Ketik /lapor untuk mulai ulang.'
+          });
+          return new Response('OK');
+        }
+
+        const lat = Number(item.latitude);
+        const lng = Number(item.longitude);
+        const reporterHash = await computeReporterHash(env, chatId);
+
+        // Rate limit Bagian 7: maks 5 laporan per jam per pengguna
+        const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+        const recent =
+          (await supabaseRest(
+            env,
+            `flood_reports?reporter_hash=eq.${encodeURIComponent(reporterHash)}&created_at=gte.${encodeURIComponent(oneHourAgo)}&select=id`
+          )) || [];
+
+        if (recent.length >= 5) {
+          await sendTelegram(botToken, 'answerCallbackQuery', {
+            callback_query_id: cq.id,
+            text: 'Batas 5 laporan/jam tercapai.'
+          });
+          await sendTelegram(botToken, 'sendMessage', {
+            chat_id: chatId,
+            text: `Mohon maaf ${firstName}, batas maksimal 5 laporan per jam tercapai demi mencegah spam. Silakan coba lagi beberapa saat lagi.`
+          });
+          return new Response('OK');
+        }
+
+        const geoName = await reverseGeocodePalembang(lat, lng);
+        const locationName = geoName || `Lokasi Laporan Telegram (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+        const expiresAt = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString();
+
+        await supabaseRest(env, 'flood_reports', {
+          method: 'POST',
+          body: {
+            location_name: locationName,
+            latitude: lat,
+            longitude: lng,
+            severity: depthInfo.severity,
+            water_depth_cm: depthInfo.depthCm,
+            depth_category: depthCat in DEPTH_MAP ? depthCat : 'tidak_tahu',
+            description: `Dilaporkan warga via Bot Telegram (${depthInfo.label}).`,
+            photo_url: '',
+            status: 'active',
+            is_verified: false,
+            still_flooded_count: 1,
+            receded_count: 0,
+            in_risk_zone: false,
+            expires_at: expiresAt,
+            reporter_hash: reporterHash
+          }
+        });
+
+        await supabaseRest(env, `telegram_pending_setup?telegram_chat_id=eq.${chatId}`, {
+          method: 'DELETE'
+        });
+
+        await sendTelegram(botToken, 'answerCallbackQuery', {
+          callback_query_id: cq.id,
+          text: 'Laporan banjir tersimpan di peta!'
+        });
+
+        await sendTelegram(botToken, 'sendMessage', {
+          chat_id: chatId,
+          text:
+            `✅ Terima kasih ${firstName}! Laporan genangan Anda sudah masuk ke peta Pantau Banjir Palembang.\n\n` +
+            `📍 Lokasi: ${locationName}\n` +
+            `💧 Perkiraan tinggi air: ${depthInfo.label}\n` +
+            `⏱️ Masa tayang: aktif 3 jam (bisa dikonfirmasi warga lain di peta)\n\n` +
+            `Lihat di peta: ${SITE_URL}\n` +
+            `Utamakan keselamatan dan hindari genangan berarus.`
         });
       }
       return new Response('OK');
@@ -281,6 +424,43 @@ export async function onRequestPost(context) {
         return new Response('OK');
       }
 
+      const pending = await supabaseRest(
+        env,
+        `telegram_pending_setup?telegram_chat_id=eq.${chatId}&select=label`
+      );
+      const isLaporFlow = pending?.[0]?.label === 'LAPOR_WAIT_LOC';
+
+      if (isLaporFlow) {
+        await supabaseRest(env, 'telegram_pending_setup', {
+          method: 'POST',
+          prefer: 'resolution=merge-duplicates',
+          body: {
+            telegram_chat_id: chatId,
+            first_name: firstName,
+            latitude: Number(lat.toFixed(6)),
+            longitude: Number(lng.toFixed(6)),
+            label: 'LAPOR_WAIT_DEPTH',
+            updated_at: new Date().toISOString()
+          }
+        });
+
+        await sendTelegram(botToken, 'sendMessage', {
+          chat_id: chatId,
+          text: `📍 Lokasi genangan diterima!\n\nLangkah 2/2: Pilih perkiraan tinggi air di lokasi tersebut:`,
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: '🟡 Semata kaki (~10 cm)', callback_data: 'lapor_semata_kaki' }],
+              [{ text: '🟠 Sebetis (~30 cm)', callback_data: 'lapor_sebetis' }],
+              [{ text: '🟠 Selutut (~50 cm)', callback_data: 'lapor_selutut' }],
+              [{ text: '🔴 Sepaha atau lebih (~70 cm+)', callback_data: 'lapor_sepaha_lebih' }],
+              [{ text: '⚪ Tidak tahu kedalaman', callback_data: 'lapor_tidak_tahu' }],
+              [{ text: '❌ Batal', callback_data: 'lapor_batal' }]
+            ]
+          }
+        });
+        return new Response('OK');
+      }
+
       await supabaseRest(env, 'telegram_pending_setup', {
         method: 'POST',
         prefer: 'resolution=merge-duplicates',
@@ -296,7 +476,7 @@ export async function onRequestPost(context) {
 
       await sendTelegram(botToken, 'sendMessage', {
         chat_id: chatId,
-        text: `Lokasi diterima (dibulatkan ~100 m demi privasi). Pilih radius pantauan notifikasi:`,
+        text: `Lokasi diterima (dibulatkan ~100 m demi privasi). Pilih radius pantauan notifikasi (atau ketik /lapor jika ingin melaporkan banjir di titik ini):`,
         reply_markup: {
           inline_keyboard: [
             [
@@ -355,6 +535,7 @@ export async function onRequestPost(context) {
           `• Anti-spam: maks 1 pesan per kejadian tiap 2 jam.\n` +
           `• Kamu juga bisa langsung chat/tanya kondisi banjir kapan saja.\n\n` +
           `⚙️ Perintah cepat:\n` +
+          `/lapor — Laporkan genangan langsung dari Telegram\n` +
           `/cek — Cek kondisi sekitar sekarang\n` +
           `/daftar — Lihat lokasi pantauan\n` +
           `/jeda — Jeda notifikasi sementara\n` +
@@ -387,12 +568,51 @@ export async function onRequestPost(context) {
           `• Kirim lokasi langsung di chat ini (ikon klip 📎 → Location), ATAU\n` +
           `• Pilih lewat tombol "Notifikasi" di peta: ${SITE_URL}\n\n` +
           `⚙️ Perintah tersedia:\n` +
+          `/lapor — Laporkan genangan langsung dari Telegram\n` +
           `/cek — Rangkuman kondisi sekitar sekarang\n` +
           `/daftar — Lihat lokasi yang dipantau\n` +
           `/jeda — Jeda notifikasi sementara\n` +
           `/lanjut — Aktifkan kembali notifikasi\n` +
           `/hapus — Hapus lokasi terakhir\n` +
           `/hapus_semua — Hapus semua data langganan`
+      });
+      return new Response('OK');
+    }
+
+    // 3b. Perintah /lapor (Lapor banjir dua arah via Telegram)
+    if (text === '/lapor' || text.startsWith('/lapor ')) {
+      await supabaseRest(env, 'telegram_pending_setup', {
+        method: 'POST',
+        prefer: 'resolution=merge-duplicates',
+        body: {
+          telegram_chat_id: chatId,
+          first_name: firstName,
+          latitude: null,
+          longitude: null,
+          label: 'LAPOR_WAIT_LOC',
+          updated_at: new Date().toISOString()
+        }
+      });
+
+      await sendTelegram(botToken, 'sendMessage', {
+        chat_id: chatId,
+        text:
+          `📢 Lapor Genangan / Banjir Palembang\n\n` +
+          `Langkah 1/2: Kirim lokasi genangan di chat ini:\n` +
+          `• Ketuk ikon klip (📎) → pilih Location → kirim titik banjir di Palembang.\n\n` +
+          `Setelah itu Anda tinggal pilih perkiraan tinggi air. Laporan langsung tampil di peta (aktif 3 jam).\n` +
+          `Ketik /batal untuk membatalkan.`
+      });
+      return new Response('OK');
+    }
+
+    if (text === '/batal') {
+      await supabaseRest(env, `telegram_pending_setup?telegram_chat_id=eq.${chatId}`, {
+        method: 'DELETE'
+      });
+      await sendTelegram(botToken, 'sendMessage', {
+        chat_id: chatId,
+        text: `Sesi dibatalkan, ${firstName}. Ketik /lapor untuk melapor banjir atau /cek untuk cek kondisi sekitar.`
       });
       return new Response('OK');
     }

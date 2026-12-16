@@ -3,14 +3,21 @@
  * - GET /api/bmkg?type=alerts              -> Peringatan Dini Cuaca (CAP RSS + detail CAP XML) wilayah Sumatera Selatan / Kota Palembang
  * - GET /api/bmkg?type=forecast&adm4=...   -> Prakiraan cuaca 3 hari tingkat kelurahan (default Palembang 16.71.01.1001)
  *
- * Memanfaatkan Cloudflare Edge Cache (caches.default) agar tidak melanggar rate limit BMKG (60 req/menit/IP)
- * sekaligus mengatasi kendala CORS di browser.
+ * V2.21:
+ * - Normalized Cloudflare Edge Cache keys (fresh 10 menit + stale fallback 60 menit)
+ * - Upstream cf.cacheTtl agar IP Cloudflare Edge tidak memicu BMKG HTTP 429
+ * - Otomatis menyajikan stale cache saat BMKG rate-limit (429/5xx)
  */
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
   'Content-Type': 'application/json; charset=utf-8'
+};
+
+const BMKG_HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (compatible; PantauBanjirPalembang/2.21; +https://pantau-banjir-palembang.pages.dev)',
+  Accept: 'application/rss+xml, application/xml, text/xml, application/json, */*'
 };
 
 // Poligon kasar batas administrasi Kota Palembang [lat, lng] untuk cek irisan CAP polygon (CAP memakai urutan lat,lon)
@@ -62,7 +69,6 @@ function parseCapPolygon(polyStr) {
       if (parts.length < 2 || !Number.isFinite(parts[0]) || !Number.isFinite(parts[1])) {
         return null;
       }
-      // CAP format: lat,lon
       return [parts[0], parts[1]];
     })
     .filter(Boolean);
@@ -88,15 +94,12 @@ function segmentsIntersect(a, b, c, d) {
 
 function polygonsIntersectPalembang(capPolygon) {
   if (!capPolygon || capPolygon.length < 3) return false;
-  // 1. Cek apakah titik sampel Palembang berada di dalam poligon CAP
   for (const pt of PALEMBANG_SAMPLE_POINTS) {
     if (pointInPolygon(pt, capPolygon)) return true;
   }
-  // 2. Cek apakah ada vertex poligon CAP di dalam batas Palembang
   for (const pt of capPolygon) {
     if (pointInPolygon(pt, PALEMBANG_BOUNDARY_POLY)) return true;
   }
-  // 3. Cek apakah ada sisi poligon yang berpotongan
   for (let i = 0; i < capPolygon.length; i++) {
     const a = capPolygon[i];
     const b = capPolygon[(i + 1) % capPolygon.length];
@@ -146,7 +149,6 @@ async function enrichAlertWithCapDetail(item) {
     return base;
   }
 
-  // Detail CAP XML dari BMKG biasanya berakhiran .xml atau bisa diambil dari link item
   const detailUrl = item.link.endsWith('.xml')
     ? item.link
     : item.link.replace(/\/?$/, '_alert.xml');
@@ -156,7 +158,8 @@ async function enrichAlertWithCapDetail(item) {
     const timer = setTimeout(() => ctrl.abort(), 5000);
     const res = await fetch(detailUrl, {
       signal: ctrl.signal,
-      headers: { 'User-Agent': 'PantauBanjirPalembang/2.10 (CloudflarePages)' }
+      headers: BMKG_HEADERS,
+      cf: { cacheTtl: 600, cacheEverything: true }
     });
     clearTimeout(timer);
 
@@ -224,25 +227,30 @@ export async function onRequest(context) {
   }
 
   const url = new URL(request.url);
-  const type = url.searchParams.get('type') || 'alerts';
+  const type = url.searchParams.get('type') === 'forecast' ? 'forecast' : 'alerts';
   const adm4 = url.searchParams.get('adm4') || '16.71.01.1001';
 
+  // Normalized cache keys agar /api/bmkg dan /api/bmkg?type=alerts berbagi 1 cache edge
   const cache = caches.default;
-  const cacheKey = new Request(url.toString(), { method: 'GET' });
-  const cached = await cache.match(cacheKey);
+  const keySlug = type === 'forecast' ? `forecast-${encodeURIComponent(adm4)}` : 'alerts-id';
+  const freshCacheKey = new Request(`https://bmkg-edge-cache.internal/v2/${keySlug}`, { method: 'GET' });
+  const staleCacheKey = new Request(`https://bmkg-edge-cache.internal/v2/stale-${keySlug}`, { method: 'GET' });
+
+  const cached = await cache.match(freshCacheKey);
   if (cached) {
     return cached;
   }
 
   try {
     let payload;
-    let ttlSeconds = 300; // 5 menit default
+    let ttlSeconds = 600; // 10 menit untuk mengurangi risiko rate-limit BMKG 429
 
     if (type === 'forecast') {
-      ttlSeconds = 600; // 10 menit untuk prakiraan kelurahan
+      ttlSeconds = 900; // 15 menit untuk prakiraan kelurahan
       const target = `https://www.bmkg.go.id/publik/cuaca/${encodeURIComponent(adm4)}`;
       const res = await fetch(target, {
-        headers: { 'User-Agent': 'PantauBanjirPalembang/2.10 (CloudflarePages)' }
+        headers: BMKG_HEADERS,
+        cf: { cacheTtl: ttlSeconds, cacheEverything: true }
       });
       if (!res.ok) throw new Error(`BMKG forecast HTTP ${res.status}`);
       const data = await res.json();
@@ -256,7 +264,8 @@ export async function onRequest(context) {
     } else {
       const target = 'https://www.bmkg.go.id/alerts/nowcast/id';
       const res = await fetch(target, {
-        headers: { 'User-Agent': 'PantauBanjirPalembang/2.10 (CloudflarePages)' }
+        headers: BMKG_HEADERS,
+        cf: { cacheTtl: ttlSeconds, cacheEverything: true }
       });
       if (!res.ok) throw new Error(`BMKG CAP HTTP ${res.status}`);
       const xml = await res.text();
@@ -277,18 +286,40 @@ export async function onRequest(context) {
       };
     }
 
-    const response = new Response(JSON.stringify(payload), {
+    const freshResponse = new Response(JSON.stringify(payload), {
       status: 200,
       headers: {
         ...CORS_HEADERS,
-        'Cache-Control': `public, max-age=${ttlSeconds}, s-maxage=${ttlSeconds}`
+        'Cache-Control': `public, max-age=${ttlSeconds}, s-maxage=${ttlSeconds}`,
+        'X-BMKG-Cache': 'MISS'
       }
     });
 
-    context.waitUntil(cache.put(cacheKey, response.clone()));
-    return response;
+    const staleResponse = new Response(JSON.stringify({ ...payload, stale: true }), {
+      status: 200,
+      headers: {
+        ...CORS_HEADERS,
+        'Cache-Control': 'public, max-age=3600, s-maxage=3600',
+        'X-BMKG-Cache': 'STALE'
+      }
+    });
+
+    context.waitUntil(
+      Promise.all([
+        cache.put(freshCacheKey, freshResponse.clone()),
+        cache.put(staleCacheKey, staleResponse)
+      ])
+    );
+    return freshResponse;
   } catch (err) {
-    return new Response(
+    // Jika BMKG mengembalikan 429/5xx, sajikan data stale cache terakhir bila tersedia
+    const staleCached = await cache.match(staleCacheKey);
+    if (staleCached) {
+      return staleCached;
+    }
+
+    // Cooldown 3 menit agar tidak terus menembak server BMKG saat rate-limit
+    const errResponse = new Response(
       JSON.stringify({
         ok: false,
         source: 'BMKG Proxy',
@@ -299,9 +330,12 @@ export async function onRequest(context) {
         status: 200,
         headers: {
           ...CORS_HEADERS,
-          'Cache-Control': 'public, max-age=60'
+          'Cache-Control': 'public, max-age=180, s-maxage=180',
+          'X-BMKG-Cache': 'ERROR-COOLDOWN'
         }
       }
     );
+    context.waitUntil(cache.put(freshCacheKey, errResponse.clone()));
+    return errResponse;
   }
 }
