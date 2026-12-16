@@ -205,7 +205,7 @@ export default function TelegramAlertModal({
               Kendali Penuh di Tangan Anda
             </p>
             <p>
-              Maksimal 1 pesan per kejadian dalam 2 jam (anti-spam). Di Telegram Anda bisa ketik <code>/cek</code>, <code>/daftar</code>, <code>/jeda</code>, atau <code>/hapus_semua</code> kapan saja.
+              Laporan warga maksimal 1 pesan per kejadian dalam 2 jam, dan tiap peringatan BMKG hanya dikirim sekali. Di Telegram Anda bisa ketik <code>/cek</code>, <code>/daftar</code>, <code>/jeda</code>, atau <code>/hapus_semua</code> kapan saja.
             </p>
           </div>
 

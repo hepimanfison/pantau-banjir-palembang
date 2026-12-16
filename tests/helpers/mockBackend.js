@@ -27,7 +27,7 @@ export function createBackend() {
   const usedTokens = new Set();
   let n = 0;
   let ip = '203.0.113.1';
-  const state = { ip: (v) => { ip = v; } };
+  const state = { ip: (v) => { ip = v; }, bmkg: [], telegramOk: () => true };
   const json = (x, status = 200) => new Response(JSON.stringify(x), { status });
 
   const matches = (params) => (row) =>
@@ -88,7 +88,9 @@ export function createBackend() {
       return json({ success });
     }
     if (url.hostname === 'api.telegram.org') {
-      log.telegram.push(JSON.parse(opts.body));
+      const pesan = JSON.parse(opts.body);
+      if (!state.telegramOk(pesan)) return json({ ok: false }, 403);
+      log.telegram.push(pesan);
       return json({ ok: true });
     }
     if (url.hostname === 'generativelanguage.googleapis.com') {
@@ -121,7 +123,7 @@ export function createBackend() {
       '/api/reports': reports, '/api/upload-photo': upload, '/api/archive': archive,
       '/api/admin-moderation': moderation, '/api/telegram-dispatch': dispatch, '/api/telegram-webhook': webhook
     }[path];
-    if (path === '/api/bmkg') return json({ ok: true, status: 'empty', alerts: [] });
+    if (path === '/api/bmkg') return json({ ok: true, status: 'ok', alerts: state.bmkg });
     if (!handler) return json({}, 404);
     const headers = new Headers(opts.headers || {});
     headers.set('CF-Connecting-IP', ip);

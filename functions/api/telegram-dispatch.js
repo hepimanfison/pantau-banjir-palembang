@@ -3,7 +3,7 @@ import { classifyBmkgAlertRegion } from '../../src/lib/bmkgRegion.js';
 import { purgeOldIdentifiers, cleanupOrphanPhotos } from '../../src/lib/serverSecurity.js';
 
 /**
- * Cloudflare Pages Function: Pengirim Notifikasi Otomatis Bot Telegram (V2.37)
+ * Cloudflare Pages Function: Pengirim Notifikasi Otomatis Bot Telegram (V2.38)
  * Endpoint: POST /api/telegram-dispatch
  * Otorisasi: Bearer <CRON_SECRET> atau JWT Admin (app_metadata.role === 'admin')
  *
@@ -11,7 +11,9 @@ import { purgeOldIdentifiers, cleanupOrphanPhotos } from '../../src/lib/serverSe
  * - Minimal 3 pelapor BERBEDA berdasarkan reporter_hash dalam radius 200 m & 60 menit.
  * - Notifikasi bahaya WAJIB memakai template tetap TANPA AI (tidak mengirim nama pengguna
  *   maupun nama lokasi dari warga ke layanan AI / Gemini).
- * - Cooldown 2 jam per kejadian per lokasi.
+ * - Laporan warga: cooldown 2 jam per kejadian per lokasi.
+ * - Peringatan BMKG: SEKALI per pelanggan untuk tiap nomor peringatan (kolom bmkg_sent).
+ *   Dikirim lagi hanya jika BMKG menerbitkan nomor baru atau mengubah masa berlakunya.
  */
 
 const SITE_URL = 'https://pantau-banjir-palembang.pages.dev';
@@ -57,6 +59,34 @@ async function supabaseRest(env, path, { method = 'GET', body } = {}) {
   const text = await res.text();
   if (!res.ok) throw new Error(`Supabase ${res.status}: ${text}`);
   return text ? JSON.parse(text) : null;
+}
+
+/**
+ * Penanda tiap peringatan BMKG: "<nomor CAP>@<masa berlaku>".
+ * JANGAN memakai alert.link: isinya infografis harian yang sama untuk semua peringatan hari itu.
+ */
+export function bmkgAlertKey(alert) {
+  const sumber = `${alert.detail_xml_url || ''} ${alert.link || ''}`;
+  const id = sumber.match(/([\w-]+)_alert\.xml/i)?.[1] || `${alert.title || ''}|${alert.pubDate || ''}`.slice(0, 120);
+  return `${id}@${alert.expires || ''}`;
+}
+
+// Masa berlaku bisa kosong saat detail CAP gagal diambil; itu bukan peringatan baru.
+export function isBmkgSent(sentKeys, key) {
+  const pisah = (k) => [k.slice(0, k.lastIndexOf('@')), k.slice(k.lastIndexOf('@') + 1)];
+  const [id, expires] = pisah(key);
+  return sentKeys.some((k) => {
+    const [idLama, expiresLama] = pisah(k);
+    return idLama === id && (!expires || !expiresLama || expiresLama === expires);
+  });
+}
+
+function masaBerlaku(alert) {
+  const mulai = Date.parse(alert.effective || '');
+  const akhir = Date.parse(alert.expires || '');
+  if (!Number.isFinite(akhir)) return '';
+  const jam = (ms) => formatWib(new Date(ms));
+  return `Berlaku: ${Number.isFinite(mulai) ? `${jam(mulai).replace(' WIB', '')}–` : 'sampai '}${jam(akhir)}\n`;
 }
 
 export function buildReportClusters(reports) {
@@ -161,73 +191,93 @@ export async function onRequestPost(context) {
     }
 
     let sentCount = 0;
+    let failedCount = 0;
     const nowMs = Date.now();
 
-    for (const sub of subs) {
-      let triggeredEvent = null;
-
-      if (sub.notify_reports && clusters.length > 0) {
-        const hit = clusters
-          .map((c) => ({ ...c, distKm: haversineKm(sub.latitude, sub.longitude, c.lat, c.lng) }))
-          .filter((c) => c.distKm <= sub.radius_km)
-          .sort((a, b) => a.distKm - b.distKm)[0];
-
-        if (hit) {
-          const distLabel = hit.distKm < 1 ? `${Math.round(hit.distKm * 1000)} m` : `${hit.distKm.toFixed(1)} km`;
-          triggeredEvent = {
-            eventKey: hit.key,
-            // Template tetap tanpa AI & tanpa memasukkan teks bebas lokasi warga
-            text:
-              `🟠 Laporan genangan dekat ${sub.label}\n` +
-              `${hit.count} pelapor berbeda melaporkan genangan sekitar ${distLabel} dari titik pantauan Anda.\n` +
-              `Laporan terakhir: ${formatWib(new Date(hit.latestAt))}\n` +
-              `Status: belum diverifikasi petugas. Jangan menerobos genangan dalam atau berarus.\n\n` +
-              `Cek kondisi terbaru di peta:\n${SITE_URL}`
-          };
-        }
-      }
-
-      if (!triggeredEvent && sub.notify_bmkg && bmkgPalembang.length > 0) {
-        const alert = bmkgPalembang[0];
-        triggeredEvent = {
-          eventKey: `bmkg-${alert.link || alert.title}`.slice(0, 80),
-          // Template tetap tanpa AI
-          text:
-            `🔴 Peringatan Dini BMKG — Kota Palembang\n` +
-            `Terdapat peringatan cuaca aktif untuk wilayah Palembang dekat ${sub.label}:\n` +
-            `${alert.title}\n\n` +
-            `Sumber: BMKG • Dicek ${formatWib()}\nCek peta terbaru:\n${SITE_URL}`
-        };
-      }
-
-      if (!triggeredEvent) continue;
-
-      const lastNotifiedMs = sub.last_notified_at ? Date.parse(sub.last_notified_at) : 0;
-      if (sub.last_event_key === triggeredEvent.eventKey && nowMs - lastNotifiedMs < COOLDOWN_MS) {
-        continue;
-      }
-
+    const kirim = async (chatId, text, filter, catatan) => {
       const tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chat_id: sub.telegram_chat_id, text: triggeredEvent.text })
+        body: JSON.stringify({ chat_id: chatId, text })
       });
+      if (!tgRes.ok) {
+        failedCount += 1;
+        return;
+      }
+      sentCount += 1;
+      await supabaseRest(env, `telegram_subscriptions?${filter}`, {
+        method: 'PATCH',
+        body: { ...catatan, updated_at: new Date().toISOString() }
+      });
+    };
 
-      if (tgRes.ok) {
-        sentCount += 1;
-        await supabaseRest(env, `telegram_subscriptions?id=eq.${sub.id}`, {
-          method: 'PATCH',
-          body: {
-            last_notified_at: new Date().toISOString(),
-            last_event_key: triggeredEvent.eventKey,
-            updated_at: new Date().toISOString()
+    for (const sub of subs) {
+      // Kegagalan pada satu pelanggan tidak boleh menahan pelanggan lain
+      try {
+        if (sub.notify_reports && clusters.length > 0) {
+          const hit = clusters
+            .map((c) => ({ ...c, distKm: haversineKm(sub.latitude, sub.longitude, c.lat, c.lng) }))
+            .filter((c) => c.distKm <= sub.radius_km)
+            .sort((x, y) => x.distKm - y.distKm)[0];
+          const lastNotifiedMs = sub.last_notified_at ? Date.parse(sub.last_notified_at) : 0;
+          const masihCooldown = hit && sub.last_event_key === hit.key && nowMs - lastNotifiedMs < COOLDOWN_MS;
+
+          if (hit && !masihCooldown) {
+            const distLabel = hit.distKm < 1 ? `${Math.round(hit.distKm * 1000)} m` : `${hit.distKm.toFixed(1)} km`;
+            // Template tetap tanpa AI & tanpa memasukkan teks bebas lokasi warga
+            await kirim(
+              sub.telegram_chat_id,
+              `🟠 Laporan genangan dekat ${sub.label}\n` +
+                `${hit.count} pelapor berbeda melaporkan genangan sekitar ${distLabel} dari titik pantauan Anda.\n` +
+                `Laporan terakhir: ${formatWib(new Date(hit.latestAt))}\n` +
+                `Status: belum diverifikasi petugas. Jangan menerobos genangan dalam atau berarus.\n\n` +
+                `Cek kondisi terbaru di peta:\n${SITE_URL}`,
+              `id=eq.${sub.id}`,
+              { last_notified_at: new Date().toISOString(), last_event_key: hit.key }
+            );
           }
-        });
+        }
+      } catch (err) {
+        failedCount += 1;
+        console.error('Notifikasi laporan ke satu pelanggan gagal:', err?.message);
+      }
+    }
+
+    // BMKG dihitung per akun Telegram: peringatannya sekota, jadi orang dengan beberapa lokasi
+    // pantauan cukup menerima satu pesan. Tanpa kolom bmkg_sent (migrasi V2.38 belum jalan)
+    // lebih baik tidak mengirim daripada mengulang tiap 15 menit.
+    const perAkun = new Map();
+    for (const sub of subs) {
+      if (!sub.notify_bmkg || !Array.isArray(sub.bmkg_sent)) continue;
+      perAkun.set(sub.telegram_chat_id, [
+        ...new Set([...(perAkun.get(sub.telegram_chat_id) || []), ...sub.bmkg_sent])
+      ]);
+    }
+    for (const [chatId, riwayat] of perAkun) {
+      let sudah = riwayat;
+      try {
+        for (const alert of bmkgPalembang) {
+          const key = bmkgAlertKey(alert);
+          if (isBmkgSent(sudah, key)) continue;
+          sudah = [...sudah, key].slice(-20);
+          // Template tetap tanpa AI
+          await kirim(
+            chatId,
+            `🔴 Peringatan Dini BMKG — Kota Palembang\n` +
+              `${alert.title}\n${masaBerlaku(alert)}\n` +
+              `Sumber: BMKG • Dicek ${formatWib()}\nCek peta terbaru:\n${SITE_URL}`,
+            `telegram_chat_id=eq.${chatId}`,
+            { bmkg_sent: sudah }
+          );
+        }
+      } catch (err) {
+        failedCount += 1;
+        console.error('Notifikasi BMKG ke satu pelanggan gagal:', err?.message);
       }
     }
 
     return new Response(
-      JSON.stringify({ ok: true, sent: sentCount, checked_subs: subs.length, clusters: clusters.length, maintenance }),
+      JSON.stringify({ ok: true, sent: sentCount, failed: failedCount, checked_subs: subs.length, clusters: clusters.length, maintenance }),
       { headers: { 'Content-Type': 'application/json' } }
     );
   } catch (err) {

@@ -86,6 +86,7 @@ CREATE TABLE IF NOT EXISTS public.telegram_subscriptions (
   is_paused BOOLEAN NOT NULL DEFAULT false,
   last_notified_at TIMESTAMPTZ,
   last_event_key TEXT,
+  bmkg_sent TEXT[] NOT NULL DEFAULT '{}',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

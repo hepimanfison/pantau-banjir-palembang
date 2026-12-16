@@ -543,7 +543,7 @@ export async function onRequestPost(context) {
         const howItWorks =
           `\n\n📌 Cara kerja bot ini:\n` +
           `• Otomatis mengirim pesan jika minimal 3 warga berbeda melaporkan genangan dalam radius ${parsed.radius} km atau peringatan dini BMKG untuk Palembang.\n` +
-          `• Anti-spam: maks 1 pesan per kejadian tiap 2 jam.\n` +
+          `• Anti-spam: laporan warga maks 1 pesan per kejadian tiap 2 jam; tiap peringatan BMKG dikirim sekali.\n` +
           `• Kamu juga bisa langsung chat/tanya kondisi banjir kapan saja.\n\n` +
           `⚙️ Perintah cepat:\n` +
           `/lapor — Laporkan genangan langsung dari Telegram\n` +

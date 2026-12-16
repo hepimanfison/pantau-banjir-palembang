@@ -41,6 +41,10 @@
 - **Foto Laporan**: Diunggah lewat `/api/upload-photo` (cek magic bytes, batas 5 MB, hapus EXIF/GPS biner), tautannya baru dipublikasikan setelah ditinjau pengelola.
 - **Notifikasi Bahaya Telegram**: Menggunakan template tetap tanpa AI (minimal 3 pelapor berbeda dari 2 sumber). Obrolan bot memakai Gemini: teks pertanyaan ikut dikirim, nama dan lokasi tidak.
 
+## Notifikasi BMKG Sekali per Pelanggan (V2.38)
+
+Jalankan `supabase/v2_38_bmkg_sekali.sql` **sebelum** deploy kode V2.38. Tiap nomor peringatan BMKG dikirim sekali per akun Telegram, dan dikirim lagi hanya jika BMKG menerbitkan nomor baru atau mengubah masa berlakunya.
+
 ## Penjadwal 15 Menit (Cloudflare Worker)
 
 Folder `worker-jadwal/` berisi Worker terpisah bernama `jingokbanyu-jadwal`. Tiap 15 menit (menit 7, 22, 37, 52) Worker ini:
