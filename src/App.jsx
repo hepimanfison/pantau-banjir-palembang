@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Waves, PanelLeft, X, Shield, ChevronLeft, ChevronRight, Layers,
-  ChevronDown, MapPin, ShieldCheck, CloudRain, PlusCircle, Crosshair, Navigation, Car, AlertTriangle, Info, HeartPulse
+  ChevronDown, MapPin, ShieldCheck, CloudRain, PlusCircle, Crosshair, Navigation, Car, AlertTriangle, Info, HeartPulse, Bell
 } from 'lucide-react';
 import FloodMap from './components/FloodMap';
 import WeatherWidget from './components/WeatherWidget';
@@ -13,6 +13,7 @@ import ProximityRiskCard from './components/ProximityRiskCard';
 import LocationSearchBar from './components/LocationSearchBar';
 import AboutMethodModal from './components/AboutMethodModal';
 import PostFloodHealthModal from './components/PostFloodHealthModal';
+import TelegramAlertModal from './components/TelegramAlertModal';
 import { DataService } from './lib/dataService';
 import { isSupabaseConfigured } from './lib/supabase';
 import {
@@ -61,6 +62,7 @@ export default function App() {
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [aboutModalOpen, setAboutModalOpen] = useState(false);
   const [healthModalOpen, setHealthModalOpen] = useState(false);
+  const [telegramModalOpen, setTelegramModalOpen] = useState(false);
   const [isPickMode, setIsPickMode] = useState(false);
   const [pickPurpose, setPickPurpose] = useState('report'); // 'report' | 'proximity'
   const [pickedCoords, setPickedCoords] = useState(null);
@@ -441,12 +443,24 @@ export default function App() {
               <span className="text-[11px] text-slate-500">Ditinjau</span>
               <span className="text-xs font-bold text-emerald-700">{verifiedCount}</span>
             </div>
-            <div className={`flex items-center gap-1.5 border px-2.5 py-1.5 rounded-xl ${weatherAlert.headerBox}`}>
+            <div
+              title="Prakiraan total hujan harian dari Open-Meteo (bukan cuaca real-time saat ini). Lihat panel Cuaca Palembang di kanan atas untuk detail jam."
+              className={`flex items-center gap-1.5 border px-2.5 py-1.5 rounded-xl ${weatherAlert.headerBox}`}
+            >
               <CloudRain className="w-3.5 h-3.5 text-blue-600" />
               <span className={`text-xs font-bold ${weatherAlert.headerText}`}>{weatherAlert.shortLabel}</span>
             </div>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setTelegramModalOpen(true)}
+              aria-label="Notifikasi Banjir via Telegram"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 text-xs font-semibold transition shrink-0"
+            >
+              <Bell className="w-3.5 h-3.5 text-sky-600" />
+              <span className="hidden sm:inline">Notifikasi</span>
+            </button>
             <button
               type="button"
               onClick={() => setHealthModalOpen(true)}
@@ -753,6 +767,13 @@ export default function App() {
           setLayerVisibility((prev) => ({ ...prev, facilities: true }));
           setFlyTarget({ lat, lng, zoom: 15, ts: Date.now() });
         }}
+      />
+
+      <TelegramAlertModal
+        isOpen={telegramModalOpen}
+        onClose={() => setTelegramModalOpen(false)}
+        userLocation={userLocation}
+        onToast={showToast}
       />
 
       {/* Login Admin Modal */}

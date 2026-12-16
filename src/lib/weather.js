@@ -36,7 +36,7 @@ export function getWeatherAlertStatus(todayMm, source = 'live') {
   if (todayMm > 20) {
     return {
       label: 'Potensi hujan lebat hari ini',
-      shortLabel: 'Hujan Lebat',
+      shortLabel: 'Potensi Hujan Lebat',
       classes: 'bg-red-50 text-red-700 border-red-200',
       headerBox: 'bg-red-50 border-red-100',
       headerText: 'text-red-700'
@@ -45,7 +45,7 @@ export function getWeatherAlertStatus(todayMm, source = 'live') {
   if (todayMm >= 5) {
     return {
       label: 'Waspada hujan sedang',
-      shortLabel: 'Waspada Hujan',
+      shortLabel: 'Potensi Hujan Sedang',
       classes: 'bg-amber-50 text-amber-800 border-amber-200',
       headerBox: 'bg-amber-50 border-amber-100',
       headerText: 'text-amber-700'
@@ -53,7 +53,7 @@ export function getWeatherAlertStatus(todayMm, source = 'live') {
   }
   return {
     label: 'Belum ada indikasi hujan lebat',
-    shortLabel: 'Normal',
+    shortLabel: 'Prakiraan Ringan',
     classes: 'bg-emerald-50 text-emerald-700 border-emerald-200',
     headerBox: 'bg-emerald-50 border-emerald-100',
     headerText: 'text-emerald-700'

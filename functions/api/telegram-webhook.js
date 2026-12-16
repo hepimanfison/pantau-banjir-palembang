@@ -1,0 +1,502 @@
+/**
+ * Cloudflare Pages Function: Webhook Bot Telegram + AI Agent Gemini (Free Tier)
+ * Endpoint: POST /api/telegram-webhook
+ *
+ * Environment Secrets wajib di Cloudflare Pages:
+ * - TELEGRAM_BOT_TOKEN          : Token dari @BotFather
+ * - TELEGRAM_WEBHOOK_SECRET     : Token acak untuk validasi header X-Telegram-Bot-Api-Secret-Token
+ * - SUPABASE_URL                : URL proyek Supabase (atau fallback ke VITE_SUPABASE_URL)
+ * - SUPABASE_SERVICE_ROLE_KEY   : Service role key Supabase (JANGAN pernah ditaruh di frontend!)
+ * - GEMINI_API_KEY              : (Opsional) API key Google AI Studio gratis untuk rangkuman & sapaan personal
+ */
+
+const SITE_URL = 'https://pantau-banjir-palembang.pages.dev';
+
+function roundTo100m(val) {
+  return Math.round(Number(val) * 1000) / 1000;
+}
+
+function isInPalembang(lat, lng) {
+  return lat >= -3.2 && lat <= -2.8 && lng >= 104.5 && lng <= 105.0;
+}
+
+function haversineKm(lat1, lng1, lat2, lng2) {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function formatWib(date = new Date()) {
+  return (
+    date.toLocaleTimeString('id-ID', {
+      timeZone: 'Asia/Jakarta',
+      hour: '2-digit',
+      minute: '2-digit'
+    }) + ' WIB'
+  );
+}
+
+async function sendTelegram(botToken, method, payload) {
+  const res = await fetch(`https://api.telegram.org/bot${botToken}/${method}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  return res.json();
+}
+
+async function supabaseRest(env, path, { method = 'GET', body, prefer } = {}) {
+  const baseUrl = env.SUPABASE_URL || env.VITE_SUPABASE_URL;
+  const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!baseUrl || !serviceKey) {
+    throw new Error('SUPABASE_URL atau SUPABASE_SERVICE_ROLE_KEY belum dikonfigurasi');
+  }
+  const headers = {
+    apikey: serviceKey,
+    Authorization: `Bearer ${serviceKey}`,
+    'Content-Type': 'application/json'
+  };
+  if (prefer) headers.Prefer = prefer;
+
+  const res = await fetch(`${baseUrl}/rest/v1/${path}`, {
+    method,
+    headers,
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`Supabase ${res.status}: ${text}`);
+  return text ? JSON.parse(text) : null;
+}
+
+async function generateGeminiSummary(env, { firstName, label, radiusKm, nearbyReports, bmkgAlerts, userQuestion }) {
+  const apiKey = env.GEMINI_API_KEY;
+  if (!apiKey) return null;
+
+  const name = firstName || 'Warga Palembang';
+  const reportsFact =
+    nearbyReports.length > 0
+      ? nearbyReports
+          .slice(0, 5)
+          .map((r) => `- ${r.location_name || 'Lokasi warga'} (${r.distKm.toFixed(1)} km, kedalaman ~${r.depth_cm || '?'} cm)`)
+          .join('\n')
+      : 'Belum ada laporan genangan aktif dalam radius pantauan (bukan jaminan jalan bebas genangan).';
+
+  const bmkgFact =
+    bmkgAlerts.length > 0
+      ? bmkgAlerts.map((a) => `- ${a.title}`).join('\n')
+      : 'Tidak ada peringatan dini BMKG aktif untuk Palembang saat dicek.';
+
+  const prompt = `Kamu adalah asisten bot Telegram untuk proyek warga independen "Pantau Banjir Palembang" (BUKAN kanal resmi Pemkot/BPBD/BMKG).
+Sapa pengguna dengan ramah memakai nama "${name}".
+Tulis rangkuman singkat (maksimal 5 kalimat, bahasa Indonesia santai & jelas, tanpa markdown rumit) berdasarkan DATA NYATA berikut saja:
+- Lokasi pantauan: ${label} (radius ${radiusKm} km)
+- Waktu cek: ${formatWib()}
+- Laporan warga sekitar:
+${reportsFact}
+- Peringatan BMKG:
+${bmkgFact}
+${userQuestion ? `- Pertanyaan pengguna: "${userQuestion.slice(0, 200)}"` : ''}
+
+ATURAN WAJIB:
+1. JANGAN pernah menyatakan jalan "aman melintas" atau "bebas banjir".
+2. JANGAN mengarang data di luar fakta di atas.
+3. Ingatkan singkat untuk tetap cek kondisi jalan & utamakan keselamatan.`;
+
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 7000);
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        signal: ctrl.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.3, maxOutputTokens: 280 }
+        })
+      }
+    );
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    return text || null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchActiveReportsAndBmkg(env, origin) {
+  const cutoffIso = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+  let reports = [];
+  try {
+    reports =
+      (await supabaseRest(
+        env,
+        `flood_reports?status=eq.active&created_at=gte.${encodeURIComponent(cutoffIso)}&select=id,latitude,longitude,location_name,depth_cm,created_at&order=created_at.desc&limit=50`
+      )) || [];
+  } catch {
+    reports = [];
+  }
+
+  let bmkgAlerts = [];
+  try {
+    const bmkgRes = await fetch(`${origin}/api/bmkg?type=alerts`);
+    if (bmkgRes.ok) {
+      const json = await bmkgRes.json();
+      bmkgAlerts = (json?.alerts || []).filter((a) => a.affects_palembang);
+    }
+  } catch {
+    bmkgAlerts = [];
+  }
+
+  return { reports, bmkgAlerts };
+}
+
+function parseDeepLinkStart(param) {
+  // Format dari dashboard: reg_<lat*1000>_<lng*1000>_<radius>_<labelSafe>
+  // Contoh: reg_-2976_104775_2_Rumah
+  if (!param || !param.startsWith('reg_')) return null;
+  const parts = param.split('_');
+  if (parts.length < 4) return null;
+  const lat = Number(parts[1]) / 1000;
+  const lng = Number(parts[2]) / 1000;
+  const radius = [1, 2, 5].includes(Number(parts[3])) ? Number(parts[3]) : 2;
+  const rawLabel = parts.slice(4).join(' ').replace(/[^a-zA-Z0-9\s-]/g, '').trim();
+  const label = rawLabel ? rawLabel.slice(0, 35) : 'Lokasi Utama';
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || !isInPalembang(lat, lng)) return null;
+  return { lat: roundTo100m(lat), lng: roundTo100m(lng), radius, label };
+}
+
+export async function onRequestPost(context) {
+  const { request, env } = context;
+  const botToken = env?.TELEGRAM_BOT_TOKEN;
+  const expectedSecret = env?.TELEGRAM_WEBHOOK_SECRET;
+
+  if (!botToken) {
+    return new Response(JSON.stringify({ ok: false, error: 'TELEGRAM_BOT_TOKEN belum dipasang' }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json' }
+    });
+  }
+
+  if (expectedSecret) {
+    const incomingSecret = request.headers.get('X-Telegram-Bot-Api-Secret-Token');
+    if (incomingSecret !== expectedSecret) {
+      return new Response('Unauthorized', { status: 401 });
+    }
+  }
+
+  let update;
+  try {
+    update = await request.json();
+  } catch {
+    return new Response('Bad Request', { status: 400 });
+  }
+
+  const origin = new URL(request.url).origin;
+
+  try {
+    // 1. Callback query (tombol pilih radius 1/2/5 km)
+    if (update.callback_query) {
+      const cq = update.callback_query;
+      const chatId = cq.message?.chat?.id;
+      const firstName = cq.from?.first_name || 'Warga';
+      const data = cq.data || '';
+
+      if (data.startsWith('rad_') && chatId) {
+        const radiusKm = [1, 2, 5].includes(Number(data.slice(4))) ? Number(data.slice(4)) : 2;
+        const pending = await supabaseRest(
+          env,
+          `telegram_pending_setup?telegram_chat_id=eq.${chatId}&select=*`
+        );
+        const item = pending?.[0];
+        if (!item) {
+          await sendTelegram(botToken, 'answerCallbackQuery', {
+            callback_query_id: cq.id,
+            text: 'Sesi lokasi kedaluwarsa. Kirim ulang lokasi Anda.'
+          });
+          return new Response('OK');
+        }
+
+        await supabaseRest(env, 'telegram_subscriptions', {
+          method: 'POST',
+          body: {
+            telegram_chat_id: chatId,
+            first_name: firstName,
+            label: item.label || 'Lokasi Utama',
+            latitude: roundTo100m(item.latitude),
+            longitude: roundTo100m(item.longitude),
+            radius_km: radiusKm,
+            notify_reports: true,
+            notify_bmkg: true,
+            notify_model: false,
+            is_paused: false
+          }
+        });
+
+        await supabaseRest(env, `telegram_pending_setup?telegram_chat_id=eq.${chatId}`, {
+          method: 'DELETE'
+        });
+
+        await sendTelegram(botToken, 'answerCallbackQuery', {
+          callback_query_id: cq.id,
+          text: `Notifikasi radius ${radiusKm} km aktif!`
+        });
+
+        await sendTelegram(botToken, 'sendMessage', {
+          chat_id: chatId,
+          text: `Halo ${firstName}! Notifikasi banjir untuk "${item.label || 'Lokasi Utama'}" (radius ${radiusKm} km) sudah aktif.\n\nKoordinat disimpan dibulatkan ~100 m demi privasi.\nKetik /cek kapan saja untuk rangkuman kondisi sekitar, /daftar untuk lihat lokasi, /jeda untuk jeda, atau /hapus_semua untuk berhenti.\n\nPeta lengkap: ${SITE_URL}`
+        });
+      }
+      return new Response('OK');
+    }
+
+    const msg = update.message;
+    if (!msg || !msg.chat?.id) return new Response('OK');
+
+    const chatId = msg.chat.id;
+    const firstName = msg.from?.first_name || 'Warga';
+    const text = (msg.text || '').trim();
+
+    // 2. User mengirim lokasi langsung dari Telegram
+    if (msg.location) {
+      const lat = Number(msg.location.latitude);
+      const lng = Number(msg.location.longitude);
+      if (!isInPalembang(lat, lng)) {
+        await sendTelegram(botToken, 'sendMessage', {
+          chat_id: chatId,
+          text: `Halo ${firstName}, lokasi tersebut berada di luar cakupan Kota Palembang. Silakan kirim lokasi di dalam wilayah Kota Palembang atau daftar lewat ${SITE_URL}.`
+        });
+        return new Response('OK');
+      }
+
+      await supabaseRest(env, 'telegram_pending_setup', {
+        method: 'POST',
+        prefer: 'resolution=merge-duplicates',
+        body: {
+          telegram_chat_id: chatId,
+          first_name: firstName,
+          latitude: roundTo100m(lat),
+          longitude: roundTo100m(lng),
+          label: 'Lokasi Pilihan',
+          updated_at: new Date().toISOString()
+        }
+      });
+
+      await sendTelegram(botToken, 'sendMessage', {
+        chat_id: chatId,
+        text: `Lokasi diterima (dibulatkan ~100 m demi privasi). Pilih radius pantauan notifikasi:`,
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: '1 km', callback_data: 'rad_1' },
+              { text: '2 km (Disarankan)', callback_data: 'rad_2' },
+              { text: '5 km', callback_data: 'rad_5' }
+            ]
+          ]
+        }
+      });
+      return new Response('OK');
+    }
+
+    // 3. Perintah /start (termasuk deep link dari dashboard)
+    if (text.startsWith('/start')) {
+      const param = text.split(/\s+/)[1] || '';
+      const parsed = parseDeepLinkStart(param);
+
+      if (parsed) {
+        await supabaseRest(env, 'telegram_subscriptions', {
+          method: 'POST',
+          body: {
+            telegram_chat_id: chatId,
+            first_name: firstName,
+            label: parsed.label,
+            latitude: parsed.lat,
+            longitude: parsed.lng,
+            radius_km: parsed.radius,
+            notify_reports: true,
+            notify_bmkg: true,
+            notify_model: false,
+            is_paused: false
+          }
+        });
+
+        const { reports, bmkgAlerts } = await fetchActiveReportsAndBmkg(env, origin);
+        const nearbyReports = reports
+          .map((r) => ({ ...r, distKm: haversineKm(parsed.lat, parsed.lng, r.latitude, r.longitude) }))
+          .filter((r) => r.distKm <= parsed.radius);
+
+        const aiSummary = await generateGeminiSummary(env, {
+          firstName,
+          label: parsed.label,
+          radiusKm: parsed.radius,
+          nearbyReports,
+          bmkgAlerts
+        });
+
+        const fallbackText =
+          `Halo ${firstName}! Notifikasi untuk "${parsed.label}" (radius ${parsed.radius} km) sudah aktif.\n\n` +
+          `Kondisi saat dicek (${formatWib()}):\n` +
+          `• Laporan warga dalam ${parsed.radius} km: ${nearbyReports.length} laporan aktif.\n` +
+          `• Peringatan BMKG Palembang: ${bmkgAlerts.length > 0 ? bmkgAlerts[0].title : 'Tidak ada peringatan aktif.'}\n\n` +
+          `Catatan: Proyek warga independen (bukan kanal resmi Pemkot/BPBD/BMKG). Tetap cek kondisi jalan sebelum berangkat.\n` +
+          `Perintah: /cek • /daftar • /jeda • /hapus_semua\nPeta: ${SITE_URL}`;
+
+        await sendTelegram(botToken, 'sendMessage', {
+          chat_id: chatId,
+          text: aiSummary ? `${aiSummary}\n\n(Notifikasi "${parsed.label}" radius ${parsed.radius} km aktif • /cek /daftar /jeda /hapus_semua)\nPeta: ${SITE_URL}` : fallbackText
+        });
+        return new Response('OK');
+      }
+
+      await sendTelegram(botToken, 'sendMessage', {
+        chat_id: chatId,
+        text:
+          `Halo ${firstName}! Selamat datang di Bot Pantau Banjir Palembang (proyek warga independen, bukan kanal resmi Pemkot/BPBD/BMKG).\n\n` +
+          `Cara mengaktifkan notifikasi sekitar lokasi Anda:\n` +
+          `1. Kirim lokasi (ikon klip/lampiran → Location) langsung di chat ini, ATAU\n` +
+          `2. Atur lokasi & radius lebih mudah dari dashboard: ${SITE_URL}\n\n` +
+          `Perintah tersedia:\n` +
+          `/cek — Rangkuman kondisi sekitar lokasi Anda sekarang\n` +
+          `/daftar — Lihat lokasi yang dipantau\n` +
+          `/jeda — Jeda notifikasi sementara\n` +
+          `/lanjut — Aktifkan kembali notifikasi\n` +
+          `/hapus — Hapus lokasi terakhir\n` +
+          `/hapus_semua — Hapus semua data langganan`
+      });
+      return new Response('OK');
+    }
+
+    // 4. Perintah /daftar
+    if (text === '/daftar') {
+      const subs =
+        (await supabaseRest(
+          env,
+          `telegram_subscriptions?telegram_chat_id=eq.${chatId}&order=created_at.desc&select=*`
+        )) || [];
+
+      if (!subs.length) {
+        await sendTelegram(botToken, 'sendMessage', {
+          chat_id: chatId,
+          text: `Halo ${firstName}, Anda belum memiliki lokasi pantauan. Kirim lokasi di chat ini atau daftar dari ${SITE_URL}.`
+        });
+        return new Response('OK');
+      }
+
+      const list = subs
+        .map(
+          (s, idx) =>
+            `${idx + 1}. ${s.label} (radius ${s.radius_km} km) — ${s.is_paused ? 'Dijeda' : 'Aktif'}`
+        )
+        .join('\n');
+
+      await sendTelegram(botToken, 'sendMessage', {
+        chat_id: chatId,
+        text: `Daftar lokasi pantauan ${firstName}:\n${list}\n\nKetik /cek untuk rangkuman kondisi sekarang, /jeda untuk menjeda, atau /hapus_semua untuk menghapus semua.`
+      });
+      return new Response('OK');
+    }
+
+    // 5. Perintah /jeda & /lanjut
+    if (text === '/jeda' || text === '/lanjut') {
+      const isPaused = text === '/jeda';
+      await supabaseRest(env, `telegram_subscriptions?telegram_chat_id=eq.${chatId}`, {
+        method: 'PATCH',
+        body: { is_paused: isPaused, updated_at: new Date().toISOString() }
+      });
+      await sendTelegram(botToken, 'sendMessage', {
+        chat_id: chatId,
+        text: isPaused
+          ? `Siap ${firstName}, notifikasi dijeda sementara. Ketik /lanjut kapan saja untuk mengaktifkan kembali.`
+          : `Halo ${firstName}, notifikasi pantauan banjir sudah aktif kembali.`
+      });
+      return new Response('OK');
+    }
+
+    // 6. Perintah /hapus & /hapus_semua
+    if (text === '/hapus_semua') {
+      await supabaseRest(env, `telegram_subscriptions?telegram_chat_id=eq.${chatId}`, {
+        method: 'DELETE'
+      });
+      await sendTelegram(botToken, 'sendMessage', {
+        chat_id: chatId,
+        text: `Semua lokasi pantauan dan data langganan Anda sudah dihapus, ${firstName}. Terima kasih.`
+      });
+      return new Response('OK');
+    }
+
+    if (text === '/hapus') {
+      const subs =
+        (await supabaseRest(
+          env,
+          `telegram_subscriptions?telegram_chat_id=eq.${chatId}&order=created_at.desc&limit=1&select=id,label`
+        )) || [];
+      if (!subs.length) {
+        await sendTelegram(botToken, 'sendMessage', {
+          chat_id: chatId,
+          text: `Belum ada lokasi yang terdaftar untuk dihapus, ${firstName}.`
+        });
+        return new Response('OK');
+      }
+      await supabaseRest(env, `telegram_subscriptions?id=eq.${subs[0].id}`, { method: 'DELETE' });
+      await sendTelegram(botToken, 'sendMessage', {
+        chat_id: chatId,
+        text: `Lokasi "${subs[0].label}" sudah dihapus. Ketik /daftar untuk melihat sisa lokasi.`
+      });
+      return new Response('OK');
+    }
+
+    // 7. Perintah /cek atau pesan teks bebas -> Rangkuman AI Gemini berdasarkan data nyata
+    const subs =
+      (await supabaseRest(
+        env,
+        `telegram_subscriptions?telegram_chat_id=eq.${chatId}&order=created_at.desc&limit=1&select=*`
+      )) || [];
+    const primarySub = subs[0] || {
+      label: 'Kota Palembang',
+      latitude: -2.9761,
+      longitude: 104.7754,
+      radius_km: 5
+    };
+
+    const { reports, bmkgAlerts } = await fetchActiveReportsAndBmkg(env, origin);
+    const nearbyReports = reports
+      .map((r) => ({ ...r, distKm: haversineKm(primarySub.latitude, primarySub.longitude, r.latitude, r.longitude) }))
+      .filter((r) => r.distKm <= primarySub.radius_km);
+
+    const aiSummary = await generateGeminiSummary(env, {
+      firstName,
+      label: primarySub.label,
+      radiusKm: primarySub.radius_km,
+      nearbyReports,
+      bmkgAlerts,
+      userQuestion: text.startsWith('/cek') ? '' : text
+    });
+
+    const fallbackReply =
+      `Halo ${firstName}, rangkuman sekitar ${primarySub.label} (radius ${primarySub.radius_km} km, dicek ${formatWib()}):\n` +
+      `• Laporan genangan warga aktif: ${nearbyReports.length}\n` +
+      `• Peringatan BMKG Palembang: ${bmkgAlerts.length > 0 ? bmkgAlerts[0].title : 'Tidak ada peringatan aktif'}\n\n` +
+      `Sumber: Laporan warga & BMKG. Tetap cek kondisi jalan sebelum berangkat.\nPeta: ${SITE_URL}`;
+
+    await sendTelegram(botToken, 'sendMessage', {
+      chat_id: chatId,
+      text: aiSummary ? `${aiSummary}\n\nPeta terbaru: ${SITE_URL}` : fallbackReply
+    });
+
+    return new Response('OK');
+  } catch (err) {
+    return new Response(JSON.stringify({ ok: false, error: err?.message || 'Webhook error' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' }
+    });
+  }
+}
