@@ -86,7 +86,7 @@ async function generateGeminiSummary(env, { firstName, label, radiusKm, nearbyRe
     nearbyReports.length > 0
       ? nearbyReports
           .slice(0, 5)
-          .map((r) => `- ${r.location_name || 'Lokasi warga'} (${r.distKm.toFixed(1)} km, kedalaman ~${r.depth_cm || '?'} cm)`)
+          .map((r) => `- ${r.location_name || 'Lokasi warga'} (${r.distKm.toFixed(1)} km, kedalaman ~${r.water_depth_cm || '?'} cm)`)
           .join('\n')
       : 'Belum ada laporan genangan aktif dalam radius pantauan (bukan jaminan jalan bebas genangan).';
 
@@ -143,7 +143,7 @@ async function fetchActiveReportsAndBmkg(env, origin) {
     reports =
       (await supabaseRest(
         env,
-        `flood_reports?status=eq.active&created_at=gte.${encodeURIComponent(cutoffIso)}&select=id,latitude,longitude,location_name,depth_cm,created_at&order=created_at.desc&limit=50`
+        `flood_reports?status=eq.active&created_at=gte.${encodeURIComponent(cutoffIso)}&select=id,latitude,longitude,location_name,water_depth_cm,created_at&order=created_at.desc&limit=50`
       )) || [];
   } catch {
     reports = [];
@@ -345,17 +345,31 @@ export async function onRequestPost(context) {
           bmkgAlerts
         });
 
-        const fallbackText =
-          `Halo ${firstName}! Notifikasi untuk "${parsed.label}" (radius ${parsed.radius} km) sudah aktif.\n\n` +
+        const headerActive =
+          `✅ Bot Notifikasi Pantau Banjir Palembang AKTIF!\n\n` +
+          `Halo ${firstName}, lokasi pantauan "${parsed.label}" (radius ${parsed.radius} km) sudah tersimpan.\n\n`;
+
+        const howItWorks =
+          `\n\n📌 Cara kerja bot ini:\n` +
+          `• Otomatis mengirim pesan jika ada ≥ 2 laporan genangan warga dalam radius ${parsed.radius} km atau peringatan dini BMKG untuk Palembang.\n` +
+          `• Anti-spam: maks 1 pesan per kejadian tiap 2 jam.\n` +
+          `• Kamu juga bisa langsung chat/tanya kondisi banjir kapan saja.\n\n` +
+          `⚙️ Perintah cepat:\n` +
+          `/cek — Cek kondisi sekitar sekarang\n` +
+          `/daftar — Lihat lokasi pantauan\n` +
+          `/jeda — Jeda notifikasi sementara\n` +
+          `/hapus_semua — Berhenti & hapus data\n\n` +
+          `🗺️ Peta lengkap: ${SITE_URL}`;
+
+        const fallbackBody =
           `Kondisi saat dicek (${formatWib()}):\n` +
           `• Laporan warga dalam ${parsed.radius} km: ${nearbyReports.length} laporan aktif.\n` +
-          `• Peringatan BMKG Palembang: ${bmkgAlerts.length > 0 ? bmkgAlerts[0].title : 'Tidak ada peringatan aktif.'}\n\n` +
-          `Catatan: Proyek warga independen (bukan kanal resmi Pemkot/BPBD/BMKG). Tetap cek kondisi jalan sebelum berangkat.\n` +
-          `Perintah: /cek • /daftar • /jeda • /hapus_semua\nPeta: ${SITE_URL}`;
+          `• Peringatan BMKG Palembang: ${bmkgAlerts.length > 0 ? bmkgAlerts[0].title : 'Tidak ada peringatan aktif.'}\n` +
+          `Catatan: Proyek warga independen (bukan kanal resmi Pemkot/BPBD/BMKG). Tetap cek kondisi jalan sebelum berangkat.`;
 
         await sendTelegram(botToken, 'sendMessage', {
           chat_id: chatId,
-          text: aiSummary ? `${aiSummary}\n\n(Notifikasi "${parsed.label}" radius ${parsed.radius} km aktif • /cek /daftar /jeda /hapus_semua)\nPeta: ${SITE_URL}` : fallbackText
+          text: headerActive + (aiSummary || fallbackBody) + howItWorks
         });
         return new Response('OK');
       }
@@ -363,12 +377,17 @@ export async function onRequestPost(context) {
       await sendTelegram(botToken, 'sendMessage', {
         chat_id: chatId,
         text:
-          `Halo ${firstName}! Selamat datang di Bot Pantau Banjir Palembang (proyek warga independen, bukan kanal resmi Pemkot/BPBD/BMKG).\n\n` +
-          `Cara mengaktifkan notifikasi sekitar lokasi Anda:\n` +
-          `1. Kirim lokasi (ikon klip/lampiran → Location) langsung di chat ini, ATAU\n` +
-          `2. Atur lokasi & radius lebih mudah dari dashboard: ${SITE_URL}\n\n` +
-          `Perintah tersedia:\n` +
-          `/cek — Rangkuman kondisi sekitar lokasi Anda sekarang\n` +
+          `👋 Halo ${firstName}! Bot Pantau Banjir Palembang sudah aktif.\n` +
+          `(Proyek warga independen • Bukan kanal resmi Pemkot/BPBD/BMKG)\n\n` +
+          `📌 Cara kerja bot ini:\n` +
+          `1. Daftarkan lokasi pantauan (Rumah/Kantor) & radius (1, 2, atau 5 km).\n` +
+          `2. Bot otomatis mengirim notifikasi jika ada beberapa laporan genangan warga di sekitar lokasi Anda atau peringatan dini BMKG Palembang.\n` +
+          `3. Anda bisa mengetik /cek atau langsung chat pertanyaan singkat untuk rangkuman kondisi terbaru.\n\n` +
+          `📍 Mulai daftar lokasi sekarang:\n` +
+          `• Kirim lokasi langsung di chat ini (ikon klip 📎 → Location), ATAU\n` +
+          `• Pilih lewat tombol "Notifikasi" di peta: ${SITE_URL}\n\n` +
+          `⚙️ Perintah tersedia:\n` +
+          `/cek — Rangkuman kondisi sekitar sekarang\n` +
           `/daftar — Lihat lokasi yang dipantau\n` +
           `/jeda — Jeda notifikasi sementara\n` +
           `/lanjut — Aktifkan kembali notifikasi\n` +
