@@ -86,7 +86,8 @@ export default function FloodMap({
     L.geoJSON(RIVERS_GEOJSON, {
       style: (f) => ({ color: '#0284c7', weight: f?.properties?.width || 3, opacity: 0.85 }),
       onEachFeature: (f, lyr) => {
-        lyr.bindPopup(`<div style="font-size:12px;font-weight:700;color:#0369a1;">${escapeHtml(f.properties.name)}</div>`);
+        const src = f?.properties?.source || '© OpenStreetMap contributors';
+        lyr.bindPopup(`<div style="font-family:Inter,sans-serif;min-width:170px;"><div style="font-size:12px;font-weight:700;color:#0369a1;">${escapeHtml(f.properties.name)}</div><div style="font-size:10px;color:#64748b;margin-top:3px;">Geometri alur sungai • Sumber: ${escapeHtml(src)}</div></div>`);
       }
     }).addTo(groupsRef.current.rivers);
 
@@ -103,8 +104,12 @@ export default function FloodMap({
         iconAnchor: [15, 15]
       });
       const gmaps = getGoogleMapsDirectionsUrl(null, null, fac.lat, fac.lng, fac.name);
+      const isPerm = fac.statusType !== 'temporary' && isHosp;
+      const statusBadge = isPerm
+        ? `<span style="display:inline-block;font-size:9px;font-weight:800;padding:2px 6px;border-radius:999px;background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;">FASKES PERMANEN</span>`
+        : `<span style="display:inline-block;font-size:9px;font-weight:800;padding:2px 6px;border-radius:999px;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;">POSKO SEMENTARA • CEK STATUS AKTIF</span>`;
       L.marker([fac.lat, fac.lng], { icon })
-        .bindPopup(`<div style="min-width:190px;font-family:Inter,sans-serif;"><div style="font-size:10px;font-weight:700;color:${bg};text-transform:uppercase;">${isHosp ? 'Fasilitas Kesehatan' : 'Posko Evakuasi'}</div><div style="font-size:12px;font-weight:700;margin-top:2px;">${escapeHtml(fac.name)}</div><div style="font-size:11px;color:#475569;margin-top:2px;">${escapeHtml(fac.address)}</div><div style="font-size:11px;margin-top:4px;">${escapeHtml(fac.info)}</div><a href="${gmaps}" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-top:6px;font-size:11px;font-weight:700;color:#2563eb;text-decoration:underline;">Buka Rute di Google Maps &rarr;</a></div>`)
+        .bindPopup(`<div style="min-width:210px;max-width:260px;font-family:Inter,sans-serif;"><div style="margin-bottom:4px;">${statusBadge}</div><div style="font-size:12px;font-weight:700;color:#0f172a;">${escapeHtml(fac.name)}</div><div style="font-size:11px;color:#475569;margin-top:2px;">${escapeHtml(fac.address)}</div><div style="font-size:11px;color:#334155;margin-top:4px;line-height:1.4;">${escapeHtml(fac.info)}</div><a href="${gmaps}" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-top:6px;font-size:11px;font-weight:700;color:#2563eb;text-decoration:underline;">Buka Rute di Google Maps &rarr;</a></div>`)
         .addTo(groupsRef.current.facilities);
     });
 
@@ -164,7 +169,8 @@ export default function FloodMap({
           onEachFeature: (f, lyr) => {
             const title = f?.properties?.name || layer.layer_name;
             const desc = f?.properties?.desc || `Zona rawan banjir historis (${cfg.label}).`;
-            lyr.bindPopup(`<div><div style="font-size:10px;font-weight:700;color:${cfg.color};text-transform:uppercase;">${cfg.label}</div><div style="font-size:12px;font-weight:700;">${escapeHtml(title)}</div><div style="font-size:11px;color:#475569;margin-top:3px;">${escapeHtml(desc)}</div></div>`);
+            const sourceText = f?.properties?.source || layer.source || 'Perkiraan kawasan historis (bukan batas resmi RT/RW atau BPBD)';
+            lyr.bindPopup(`<div style="font-family:Inter,sans-serif;min-width:200px;max-width:255px;"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px;"><span style="font-size:10px;font-weight:700;color:${cfg.color};text-transform:uppercase;">${cfg.label}</span><span style="font-size:9px;font-weight:700;padding:1px 6px;border-radius:999px;background:#f1f5f9;color:#475569;border:1px solid #cbd5e1;">Batas zona ilustratif</span></div><div style="font-size:12px;font-weight:700;color:#0f172a;">${escapeHtml(title)}</div><div style="font-size:11px;color:#475569;margin-top:3px;line-height:1.4;">${escapeHtml(desc)}</div><div style="font-size:10px;color:#64748b;margin-top:5px;padding-top:4px;border-top:1px solid #e2e8f0;">Sumber: ${escapeHtml(sourceText)}</div></div>`);
           }
         }).addTo(grp);
       } catch {}
