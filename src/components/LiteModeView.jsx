@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   WifiOff, RefreshCw, Map as MapIcon, PlusCircle, CloudRain, AlertTriangle,
-  Car, Phone, ExternalLink, Clock, Trash2, Send, ShieldCheck, MapPin
+  Car, Phone, ExternalLink, Clock, Trash2, Send, ShieldCheck, MapPin, Waves
 } from 'lucide-react';
 import {
   getSeverityMeta,
@@ -13,6 +13,7 @@ import {
   SAFETY_NOTICE
 } from '../lib/geo';
 import { formatCacheTimestamp } from '../lib/offlineCache';
+import { classifyBmkgAlertRegion } from '../lib/bmkgRegion';
 
 export default function LiteModeView({
   headerBottom,
@@ -39,8 +40,15 @@ export default function LiteModeView({
 }) {
   const [tab, setTab] = useState('reports'); // 'reports' | 'hotspots' | 'facilities'
 
-  const bmkgAlert = weather?.bmkgAlert;
-  const hasBmkg = bmkgAlert?.active;
+  const nowMs = Date.now();
+  const bmkgAlerts = (weather?.bmkgAlerts || []).filter((a) => {
+    if (!a.expires) return true;
+    const exp = Date.parse(a.expires);
+    return !Number.isFinite(exp) || exp > nowMs;
+  });
+  const primaryBmkg = bmkgAlerts[0];
+  const bmkgRegion = classifyBmkgAlertRegion(bmkgAlerts);
+  const affectsPalembang = bmkgRegion.affectsPalembang;
 
   return (
     <main
@@ -67,7 +75,7 @@ export default function LiteModeView({
                 type="button"
                 onClick={onRefresh}
                 disabled={!isOnline}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 text-xs font-semibold transition"
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 text-xs font-semibold transition"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 Muat Ulang
@@ -75,7 +83,7 @@ export default function LiteModeView({
               <button
                 type="button"
                 onClick={onExitLiteMode}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition"
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition"
               >
                 <MapIcon className="w-3.5 h-3.5" />
                 Buka Peta
@@ -120,17 +128,86 @@ export default function LiteModeView({
               {weatherAlert.shortLabel}
             </span>
           </div>
-          {hasBmkg && (
-            <div className={`mt-2.5 p-2.5 rounded-xl border text-xs ${
-              bmkgAlert.affectsPalembang ? 'bg-red-50 border-red-200 text-red-900' : 'bg-amber-50 border-amber-200 text-amber-900'
+          {primaryBmkg ? (
+            <div className={`mt-2.5 p-2.5 rounded-xl border text-xs space-y-1 ${
+              affectsPalembang ? 'bg-red-50 border-red-200 text-red-900' : 'bg-amber-50 border-amber-200 text-amber-950'
             }`}>
-              <p className="font-bold flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                {bmkgAlert.affectsPalembang
-                  ? 'Peringatan Dini BMKG — Palembang Terdampak'
-                  : 'Peringatan Dini BMKG — Wilayah Sumsel Lain'}
+                <span className="font-bold">Peringatan Dini BMKG</span>
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                  affectsPalembang ? 'bg-red-600 text-white' : 'bg-amber-200 text-amber-950'
+                }`}>
+                  {bmkgRegion.label}
+                </span>
+              </div>
+              {primaryBmkg.title && <p className="text-[11px] font-semibold leading-snug">{primaryBmkg.title}</p>}
+              {primaryBmkg.areaDesc && (
+                <p className="text-[10px] opacity-90">
+                  <strong>Wilayah:</strong> {primaryBmkg.areaDesc}
+                </p>
+              )}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] pt-0.5">
+                {primaryBmkg.expires && (
+                  <span>
+                    Berlaku s/d {new Date(primaryBmkg.expires).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' })} WIB
+                  </span>
+                )}
+                <a
+                  href={primaryBmkg.link || weather.bmkgSourceUrl || 'https://www.bmkg.go.id/alerts/nowcast/id'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-bold text-blue-700 underline"
+                >
+                  Sumber BMKG <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+            </div>
+          ) : weather?.bmkgStatus === 'stale' ? (
+            <div className="mt-2.5 p-2.5 rounded-xl border bg-amber-50 border-amber-200 text-amber-900 text-[11px]">
+              <p className="font-bold">Data BMKG belum diperbarui</p>
+              <a
+                href={weather.bmkgSourceUrl || 'https://www.bmkg.go.id/alerts/nowcast/id'}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline font-semibold text-blue-700"
+              >
+                Cek langsung di BMKG
+              </a>
+            </div>
+          ) : null}
+
+          {weather?.musiTide && (
+            <div className={`mt-2.5 p-2.5 rounded-xl border text-xs space-y-1 ${
+              weather.musiTide.rainOverlap
+                ? 'bg-orange-50 border-orange-300 text-orange-950'
+                : 'bg-cyan-50/70 border-cyan-200 text-slate-800'
+            }`}>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-slate-900 flex items-center gap-1.5">
+                  <Waves className="w-3.5 h-3.5 text-cyan-700 shrink-0" />
+                  Pasang Sungai Musi
+                </span>
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                  weather.musiTide.trend === 'Mendekati Puncak Pasang'
+                    ? 'bg-orange-200 text-orange-950 border-orange-300'
+                    : weather.musiTide.trend === 'Sedang Naik'
+                      ? 'bg-cyan-100 text-cyan-900 border-cyan-300'
+                      : 'bg-white text-slate-600 border-slate-200'
+                }`}>
+                  {weather.musiTide.trend}
+                </span>
+              </div>
+              <p className="text-[11px] leading-snug">
+                Estimasi puncak pasang: <strong>~{weather.musiTide.peakHourLabel}</strong>{' '}
+                <span className="text-slate-600">(tinggi {weather.musiTide.highWindowLabel})</span>
               </p>
-              {bmkgAlert.headline && <p className="text-[11px] mt-1">{bmkgAlert.headline}</p>}
+              {weather.musiTide.rainOverlap && (
+                <p className="text-[10px] font-semibold text-orange-900 leading-snug">
+                  {weather.musiTide.overlapMessage}
+                </p>
+              )}
+              <p className="text-[10px] text-slate-500 leading-snug">{weather.musiTide.sourceNote}</p>
             </div>
           )}
         </div>
@@ -151,7 +228,7 @@ export default function LiteModeView({
                 type="button"
                 onClick={onSyncQueue}
                 disabled={!isOnline || isSyncingQueue}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-bold transition"
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-bold transition"
               >
                 <Send className="w-3.5 h-3.5" />
                 {isSyncingQueue ? 'Mengirim...' : 'Kirim Sekarang'}
@@ -176,7 +253,7 @@ export default function LiteModeView({
                     type="button"
                     onClick={() => onRemoveQueued(item.localId)}
                     aria-label="Hapus dari antrean offline"
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition shrink-0"
+                    className="min-w-[44px] min-h-[44px] flex items-center justify-center p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition shrink-0"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -197,7 +274,7 @@ export default function LiteModeView({
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`py-2 px-2 rounded-xl text-xs font-bold transition ${
+              className={`min-h-[44px] py-2 px-2 rounded-xl text-xs font-bold transition ${
                 tab === t.id ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
               }`}
             >
@@ -221,7 +298,7 @@ export default function LiteModeView({
                   key={f.id}
                   type="button"
                   onClick={() => onChangeFilter(f.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
+                  className={`min-h-[44px] min-w-[44px] px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
                     activeFilter === f.id ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
                   }`}
                 >
@@ -370,7 +447,7 @@ export default function LiteModeView({
         <button
           type="button"
           onClick={onOpenReportModal}
-          className="flex items-center gap-2 px-4 py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold shadow-xl transition"
+          className="min-h-[44px] min-w-[44px] flex items-center gap-2 px-4 py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold shadow-xl transition"
         >
           <PlusCircle className="w-4 h-4" />
           Lapor Banjir {!isOnline ? '(Antrean Offline)' : ''}

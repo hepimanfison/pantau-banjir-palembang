@@ -1,3 +1,5 @@
+import { classifyBmkgAlertRegion } from '../../src/lib/bmkgRegion.js';
+
 /**
  * Cloudflare Pages Function: Proxy & Sync Cache untuk Data Terbuka BMKG
  * - GET  /api/bmkg?type=alerts  -> Membaca snapshot BMKG CAP terbaru dari Supabase (disinkronkan tiap 15 menit via GitHub Actions),
@@ -21,26 +23,7 @@ const BMKG_HEADERS = {
   Accept: 'application/rss+xml, application/xml, text/xml, application/json, */*'
 };
 
-const PALEMBANG_BOUNDARY_POLY = [
-  [-2.885, 104.645],
-  [-2.865, 104.760],
-  [-2.900, 104.885],
-  [-2.975, 104.890],
-  [-3.065, 104.845],
-  [-3.090, 104.745],
-  [-3.055, 104.645],
-  [-2.970, 104.620]
-];
 
-const PALEMBANG_SAMPLE_POINTS = [
-  [-2.9761, 104.7754],
-  [-2.9480, 104.7320],
-  [-2.9150, 104.7100],
-  [-2.9580, 104.8250],
-  [-3.0250, 104.7900],
-  [-3.0150, 104.7250],
-  [-2.9900, 104.6850]
-];
 
 async function supabaseRest(env, path, { method = 'GET', body, prefer } = {}) {
   const baseUrl = env?.SUPABASE_URL || env?.VITE_SUPABASE_URL;
@@ -83,57 +66,7 @@ function extractAllXmlTags(xml, tag) {
   return out;
 }
 
-function parseCapPolygon(polyStr) {
-  return polyStr
-    .trim()
-    .split(/\s+/)
-    .map((pair) => {
-      const parts = pair.split(',').map(Number);
-      if (parts.length < 2 || !Number.isFinite(parts[0]) || !Number.isFinite(parts[1])) {
-        return null;
-      }
-      return [parts[0], parts[1]];
-    })
-    .filter(Boolean);
-}
 
-function pointInPolygon(point, polygon) {
-  if (!polygon || polygon.length < 3) return false;
-  const [py, px] = point;
-  let inside = false;
-  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    const [iy, ix] = polygon[i];
-    const [jy, jx] = polygon[j];
-    const intersect = (iy > py) !== (jy > py) && px < ((jx - ix) * (py - iy)) / (jy - iy + 1e-12) + ix;
-    if (intersect) inside = !inside;
-  }
-  return inside;
-}
-
-function segmentsIntersect(a, b, c, d) {
-  const ccw = (p1, p2, p3) => (p3[0] - p1[0]) * (p2[1] - p1[1]) > (p2[0] - p1[0]) * (p3[1] - p1[1]);
-  return ccw(a, c, d) !== ccw(b, c, d) && ccw(a, b, c) !== ccw(a, b, d);
-}
-
-function polygonsIntersectPalembang(capPolygon) {
-  if (!capPolygon || capPolygon.length < 3) return false;
-  for (const pt of PALEMBANG_SAMPLE_POINTS) {
-    if (pointInPolygon(pt, capPolygon)) return true;
-  }
-  for (const pt of capPolygon) {
-    if (pointInPolygon(pt, PALEMBANG_BOUNDARY_POLY)) return true;
-  }
-  for (let i = 0; i < capPolygon.length; i++) {
-    const a = capPolygon[i];
-    const b = capPolygon[(i + 1) % capPolygon.length];
-    for (let j = 0; j < PALEMBANG_BOUNDARY_POLY.length; j++) {
-      const c = PALEMBANG_BOUNDARY_POLY[j];
-      const d = PALEMBANG_BOUNDARY_POLY[(j + 1) % PALEMBANG_BOUNDARY_POLY.length];
-      if (segmentsIntersect(a, b, c, d)) return true;
-    }
-  }
-  return false;
-}
 
 function parseSumselAlerts(rssXml) {
   const items = [];
@@ -152,7 +85,10 @@ function parseSumselAlerts(rssXml) {
 }
 
 function parseCapDetailXml(item, capXml, detailUrl, nowMs = Date.now()) {
-  const fallbackAffects = `${item.title || ''} ${item.description || ''}`.toLowerCase().includes('palembang');
+  const fallbackClass = classifyBmkgAlertRegion({
+    title: item.title,
+    description: item.description
+  });
   const base = {
     title: item.title,
     description: item.description,
@@ -162,7 +98,10 @@ function parseCapDetailXml(item, capXml, detailUrl, nowMs = Date.now()) {
     onset: null,
     expires: null,
     areaDesc: '',
-    affects_palembang: fallbackAffects,
+    affects_palembang: fallbackClass.affectsPalembang,
+    region_label: fallbackClass.label,
+    region_tier: fallbackClass.tier,
+    region_mismatch: false,
     area_match_method: 'text_fallback',
     is_expired: false,
     is_cancelled: false
@@ -191,31 +130,38 @@ function parseCapDetailXml(item, capXml, detailUrl, nowMs = Date.now()) {
   const areaDescs = extractAllXmlTags(capXml, 'areaDesc');
   const polygons = extractAllXmlTags(capXml, 'polygon');
 
-  let polygonHit = false;
-  for (const polyStr of polygons) {
-    const parsedPoly = parseCapPolygon(polyStr);
-    if (polygonsIntersectPalembang(parsedPoly)) {
-      polygonHit = true;
-      break;
-    }
-  }
-
   const areaText = areaDescs.join(', ');
-  const areaTextHit = areaText.toLowerCase().includes('palembang');
-  const affectsPalembang = polygons.length > 0 ? (polygonHit || areaTextHit) : fallbackAffects;
+  const finalTitle = capHeadline || base.title;
+  const finalDesc = capDescription || base.description;
+  const regionResult = classifyBmkgAlertRegion(
+    {
+      title: finalTitle,
+      description: finalDesc,
+      areaDesc: areaText,
+      polygons
+    },
+    {
+      logger: (info) => {
+        console.warn('[BMKG Region Mismatch]', JSON.stringify(info));
+      }
+    }
+  );
 
   return {
     ...base,
-    title: capHeadline || base.title,
-    description: capDescription || base.description,
+    title: finalTitle,
+    description: finalDesc,
     link: capWeb || base.link,
     detail_xml_url: detailUrl || base.link,
     effective,
     onset,
     expires,
     areaDesc: areaText,
-    affects_palembang: affectsPalembang,
-    area_match_method: polygons.length > 0 ? 'cap_polygon' : 'cap_area_text'
+    affects_palembang: regionResult.affectsPalembang,
+    region_label: regionResult.label,
+    region_tier: regionResult.tier,
+    region_mismatch: regionResult.mismatch,
+    area_match_method: polygons.length > 0 ? 'cap_polygon_area' : 'cap_area_text'
   };
 }
 

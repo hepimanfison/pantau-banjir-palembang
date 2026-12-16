@@ -97,3 +97,86 @@ assert.equal(freshEval.is_stale, false);
 assert.equal(freshEval.status, 'empty');
 
 console.log('ALL BMKG TESTS PASSED (3/3): expired=dropped, active=kept, stale!=empty');
+
+import {
+  classifyBmkgAlertRegion,
+  computePalembangIntersectionArea,
+  BMKG_REGION_LABELS
+} from '../src/lib/bmkgRegion.js';
+import { HISTORICAL_HOTSPOTS } from '../src/lib/geo.js';
+
+// Tes 4: Klasifikasi 3 label wilayah (Rambutan/Pemulutan = Sekitar, Ilir Barat I = Terdampak, Tulung Selapan = Sumsel lain)
+const sekitarRes = classifyBmkgAlertRegion({
+  title: 'Hujan Lebat Sumatera Selatan',
+  areaDesc: 'Pemulutan, Rambutan, Jejawi'
+});
+assert.equal(sekitarRes.label, BMKG_REGION_LABELS.SEKITAR);
+assert.equal(sekitarRes.affectsPalembang, false);
+
+const palembangRes = classifyBmkgAlertRegion({
+  title: 'Hujan Lebat Sumatera Selatan',
+  areaDesc: 'Ilir Barat I, Sukarami'
+});
+assert.equal(palembangRes.label, BMKG_REGION_LABELS.PALEMBANG);
+assert.equal(palembangRes.affectsPalembang, true);
+
+const otherRes = classifyBmkgAlertRegion({
+  title: 'Hujan Lebat Sumatera Selatan',
+  areaDesc: 'Tulung Selapan, Sungai Menang'
+});
+assert.equal(otherRes.label, BMKG_REGION_LABELS.OTHER);
+assert.equal(otherRes.affectsPalembang, false);
+
+// Tes 5: Irisan AREA poligon vs bersentuhan di garis batas (edge-touching = area 0 = bukan terdampak)
+const touchingSouthernBorderPoly = [
+  [-3.0536, 104.7903],
+  [-3.048, 104.728],
+  [-3.120, 104.750]
+];
+const touchArea = computePalembangIntersectionArea(touchingSouthernBorderPoly);
+assert.equal(touchArea, 0, 'Poligon yang hanya bersentuhan di garis batas harus memiliki luas irisan 0');
+
+const touchAlertRes = classifyBmkgAlertRegion({
+  title: 'Peringatan Pemulutan',
+  areaDesc: 'Pemulutan',
+  polygons: [touchingSouthernBorderPoly]
+});
+assert.equal(touchAlertRes.label, BMKG_REGION_LABELS.SEKITAR);
+assert.equal(touchAlertRes.affectsPalembang, false);
+assert.equal(touchAlertRes.mismatch, false);
+
+// Poligon yang benar-benar beririsan ke dalam Palembang (Ilir Barat I) tanpa menyebut nama kecamatan -> log mismatch
+let loggedMismatch = null;
+const insideOverlapPoly = [
+  [-2.97, 104.70],
+  [-2.97, 104.74],
+  [-3.00, 104.74],
+  [-3.00, 104.70]
+];
+const overlapAlertRes = classifyBmkgAlertRegion(
+  {
+    title: 'Peringatan Area',
+    areaDesc: 'Kabupaten Lain',
+    polygons: [insideOverlapPoly]
+  },
+  {
+    logger: (info) => {
+      loggedMismatch = info;
+    }
+  }
+);
+assert.equal(overlapAlertRes.label, BMKG_REGION_LABELS.PALEMBANG);
+assert.equal(overlapAlertRes.affectsPalembang, true);
+assert.equal(overlapAlertRes.mismatch, true);
+assert.ok(loggedMismatch !== null, 'Perbedaan hasil poligon vs kecamatan harus dicatat di log');
+
+// Tes 6: Payload /api/bmkg untuk 12:10 WIB (Pemulutan, Rambutan, Jejawi) harus berlabel Sekitar Palembang
+assert.equal(payload.alerts[0].region_label, BMKG_REGION_LABELS.SEKITAR);
+
+// Tes 7: Saran rute berbahaya "Gunakan lajur tengah yang lebih tinggi" sudah dihapus
+const dangerousRoute = HISTORICAL_HOTSPOTS.some((h) =>
+  (h.altRoute || '').toLowerCase().includes('lajur tengah yang lebih tinggi')
+);
+assert.equal(dangerousRoute, false, 'Saran berbahaya lajur tengah tidak boleh ada lagi');
+
+console.log('ALL EXTENDED BMKG + REGION + ROUTE TESTS PASSED (7/7)');

@@ -28,7 +28,7 @@ export default function AboutMethodModal({ isOpen, onClose }) {
             type="button"
             onClick={onClose}
             aria-label="Tutup halaman Tentang dan Metode"
-            className="p-1.5 rounded-lg hover:bg-white/15 text-slate-300 hover:text-white transition"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center p-1.5 rounded-lg hover:bg-white/15 text-slate-300 hover:text-white transition"
           >
             <X className="w-5 h-5" />
           </button>
@@ -69,6 +69,9 @@ export default function AboutMethodModal({ isOpen, onClose }) {
                 <strong>Peringatan Dini Cuaca (BMKG):</strong> Diambil dari feed resmi CAP Nowcast BMKG Sumatera Selatan melalui sinkronisasi berkala setiap 15 menit (cache server).
               </li>
               <li>
+                <strong>Indikator Pasang Sungai Musi (Open-Meteo Marine):</strong> Estimasi tinggi muka air dihitung dari model pasang global Open-Meteo Marine API (<code>sea_level_height_msl</code>) di Muara Sungsang (<code>-2.15, 105.05</code>) dengan jeda perambatan pasang sekitar <strong>+4 jam</strong> menuju Kota Palembang. <em>Keterbatasan:</em> ketelitian model pasang global terbatas di wilayah pesisir/estuari dangkal dan belum terkalibrasi ke alat ukur fisik AWLR Boom Baru, sehingga ditampilkan sebagai perkiraan rentang jam.
+              </li>
+              <li>
                 <strong>11 Titik Rawan:</strong> Mengacu pada daftar 11 titik prioritas penanganan genangan di Kota Palembang. Angka ambang hujan (25–48 mm/jam) merupakan <em>perkiraan pengembang, belum divalidasi</em> terhadap pengukuran lapangan resmi.
               </li>
               <li>
@@ -101,9 +104,14 @@ export default function AboutMethodModal({ isOpen, onClose }) {
                 <strong>Data tidak tersedia:</strong> API cuaca gagal dimuat atau data berumur &gt; 180 menit.
               </div>
             </div>
-            <p className="text-[11px] text-slate-600">
-              Pada <strong>Mode Simulasi</strong>, titik yang sensitif terhadap pasang Sungai Musi mengalami penurunan ambang sekitar 28% (misalnya Jl. Basuki Rahmat dari 25 mm menjadi 18 mm) saat opsi <em>Sungai Musi Pasang</em> dicentang.
-            </p>
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-700 space-y-1.5">
+              <p>
+                <strong>Status &ldquo;Nanti&rdquo; / Prakiraan Hujan Berikutnya:</strong> Label <em>&ldquo;Hujan sekitar &#123;jam&#125; WIB&rdquo;</em> menandakan jendela waktu turunnya hujan pada prakiraan jam-jaman. Warna waspada hanya menyala bila akumulasi hujan prakiraan mendekati ambang model (&ge; 70% ambang), bukan sekadar hujan ringan.
+              </p>
+              <p>
+                <strong>Rumus Ambang 1, 2, dan 3 Jam (Mode Simulasi):</strong> Ambang dasar (<code>ambang_1_jam</code>) berlaku untuk durasi 1 jam dan turun ~28% pada titik sensitif pasang Musi (misalnya Jl. Basuki Rahmat dari 25 mm menjadi 18 mm) saat <em>Sungai Musi Pasang</em> aktif. Untuk durasi <code>d</code> jam (1&ndash;3 jam), ambang akumulasi diskalakan dengan rumus <code>ambang_N_jam = bulat(ambang_1_jam &times; (1 + (d &minus; 1) &times; 0,6))</code> &mdash; yaitu <strong>1 jam = 1,0&times;</strong> (25 mm), <strong>2 jam = 1,6&times;</strong> (40 mm), dan <strong>3 jam = 2,2&times;</strong> (55 mm).
+              </p>
+            </div>
 
             <div className="pt-2 space-y-2">
               <p className="text-[11px] font-bold text-slate-800">

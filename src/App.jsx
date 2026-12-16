@@ -533,7 +533,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setIsSimMode(false)}
-            className="shrink-0 px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[10px] sm:text-[11px] font-bold hover:bg-slate-800 transition"
+            className="shrink-0 min-h-[44px] sm:min-h-[32px] px-3 py-2 sm:py-1 rounded-lg bg-slate-900 text-white text-[10px] sm:text-[11px] font-bold hover:bg-slate-800 transition"
           >
             Kembali ke kondisi terkini
           </button>
@@ -562,7 +562,7 @@ export default function App() {
                 type="button"
                 onClick={syncOfflineQueue}
                 disabled={isSyncingQueue}
-                className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold transition inline-flex items-center gap-1"
+                className="min-h-[44px] sm:min-h-[32px] px-3 py-2 sm:py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold transition inline-flex items-center gap-1"
               >
                 <Send className="w-3 h-3" />
                 {isSyncingQueue ? 'Mengirim...' : 'Kirim Antrean'}
@@ -571,7 +571,7 @@ export default function App() {
             <button
               type="button"
               onClick={toggleLiteMode}
-              className="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[10px] font-bold hover:bg-slate-800 transition"
+              className="min-h-[44px] sm:min-h-[32px] px-3 py-2 sm:py-1 rounded-lg bg-slate-900 text-white text-[10px] font-bold hover:bg-slate-800 transition"
             >
               Mode Hemat Data
             </button>
@@ -592,7 +592,7 @@ export default function App() {
               setIsPickMode(false);
               if (pickPurpose === 'report') setReportModalOpen(true);
             }}
-            className="bg-white/20 px-2.5 py-1 rounded-full text-xs font-bold"
+            className="min-h-[44px] min-w-[44px] sm:min-h-[32px] bg-white/20 px-3 py-1 rounded-full text-xs font-bold"
           >
             Batal
           </button>
@@ -784,7 +784,7 @@ export default function App() {
                   Laporan Warga ({reports.length})
                 </button>
               </div>
-              <button type="button" onClick={() => setSidebarOpenMobile(false)} aria-label="Tutup panel kiri" className="lg:hidden p-1.5 rounded-lg text-slate-500">
+              <button type="button" onClick={() => setSidebarOpenMobile(false)} aria-label="Tutup panel kiri" className="lg:hidden min-w-[44px] min-h-[44px] flex items-center justify-center p-1.5 rounded-lg text-slate-500">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1027,7 +1027,7 @@ export default function App() {
         <button
           type="button"
           onClick={handleCheckMyLocation}
-          className="flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 font-bold text-xs sm:text-sm px-3.5 py-2.5 sm:px-4 sm:py-3.5 rounded-full shadow-lg transition"
+          className="min-h-[44px] min-w-[44px] flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 font-bold text-xs sm:text-sm px-3.5 py-2.5 sm:px-4 sm:py-3.5 rounded-full shadow-lg transition"
           title="Cek potensi banjir di sekitar lokasi Anda"
         >
           <Navigation className="w-4 h-4 text-blue-600" />
@@ -1036,7 +1036,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => setReportModalOpen(true)}
-          className="flex items-center gap-1.5 sm:gap-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm px-4 py-2.5 sm:px-5 sm:py-3.5 rounded-full shadow-xl transition"
+          className="min-h-[44px] min-w-[44px] flex items-center gap-1.5 sm:gap-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm px-4 py-2.5 sm:px-5 sm:py-3.5 rounded-full shadow-xl transition"
         >
           <PlusCircle className="w-4 h-4 sm:w-5 sm:h-5" />
           <span>Lapor Banjir</span>

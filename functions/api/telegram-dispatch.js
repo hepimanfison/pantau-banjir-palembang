@@ -1,3 +1,5 @@
+import { classifyBmkgAlertRegion } from '../../src/lib/bmkgRegion.js';
+
 /**
  * Cloudflare Pages Function: Pengirim Notifikasi Otomatis Bot Telegram (B4)
  * Endpoint: POST /api/telegram-dispatch (dilindungi header Authorization: Bearer <CRON_SECRET>)
@@ -170,7 +172,7 @@ export async function onRequestPost(context) {
       const bmkgRes = await fetch(`${origin}/api/bmkg?type=alerts`);
       if (bmkgRes.ok) {
         const json = await bmkgRes.json();
-        bmkgPalembang = (json?.alerts || []).filter((a) => a.affects_palembang);
+        bmkgPalembang = (json?.alerts || []).filter((a) => classifyBmkgAlertRegion(a).affectsPalembang);
       }
     } catch {
       bmkgPalembang = [];

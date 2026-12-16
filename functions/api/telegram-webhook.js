@@ -1,3 +1,5 @@
+import { classifyBmkgAlertRegion } from '../../src/lib/bmkgRegion.js';
+
 /**
  * Cloudflare Pages Function: Webhook Bot Telegram + AI Agent Gemini (Free Tier)
  * Endpoint: POST /api/telegram-webhook
@@ -200,7 +202,7 @@ async function fetchActiveReportsAndBmkg(env, origin) {
     const bmkgRes = await fetch(`${origin}/api/bmkg?type=alerts`);
     if (bmkgRes.ok) {
       const json = await bmkgRes.json();
-      bmkgAlerts = (json?.alerts || []).filter((a) => a.affects_palembang);
+      bmkgAlerts = (json?.alerts || []).filter((a) => classifyBmkgAlertRegion(a).affectsPalembang);
     }
   } catch {
     bmkgAlerts = [];

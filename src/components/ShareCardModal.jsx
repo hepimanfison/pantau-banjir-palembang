@@ -141,10 +141,16 @@ export default function ShareCardModal({
     ctx.font = '500 25px Inter, system-ui, sans-serif';
     wrapText(ctx, rainDetail, 100, 492, 880, 34, 2);
 
-    // Card 2: Peringatan Dini BMKG
-    const bmkgList = weather?.bmkgAlerts || [];
+    // Card 2: Peringatan Dini BMKG (hanya yang belum kedaluwarsa)
+    const nowMs = Date.now();
+    const bmkgList = (weather?.bmkgAlerts || []).filter((a) => {
+      if (!a.expires) return true;
+      const exp = Date.parse(a.expires);
+      return !Number.isFinite(exp) || exp > nowMs;
+    });
     const hasBmkg = bmkgList.length > 0;
-    const palembangHit = bmkgList.some((a) => a.affects_palembang);
+    const regionInfo = classifyBmkgAlertRegion(bmkgList);
+    const palembangHit = hasBmkg && regionInfo.tier === 'palembang';
     drawRoundedRect(
       ctx,
       64,
@@ -156,23 +162,40 @@ export default function ShareCardModal({
       palembangHit ? '#fca5a5' : hasBmkg ? '#fcd34d' : '#cbd5e1'
     );
     ctx.fillStyle = palembangHit ? '#b91c1c' : hasBmkg ? '#b45309' : '#0f766e';
-    ctx.font = '800 24px Inter, system-ui, sans-serif';
+    ctx.font = '800 23px Inter, system-ui, sans-serif';
     ctx.fillText(
-      palembangHit
-        ? 'PERINGATAN DINI BMKG — PALEMBANG TERDAMPAK'
-        : hasBmkg
-          ? 'PERINGATAN DINI BMKG — WILAYAH SUMSEL LAIN'
-          : 'PERINGATAN DINI BMKG',
+      hasBmkg
+        ? `PERINGATAN DINI BMKG — ${regionInfo.label.toUpperCase()}`
+        : 'PERINGATAN DINI BMKG',
       100,
-      634
+      628
     );
 
     ctx.fillStyle = '#1e293b';
-    ctx.font = '700 28px Inter, system-ui, sans-serif';
+    ctx.font = '700 26px Inter, system-ui, sans-serif';
+    const primaryBmkg = bmkgList[0];
     const bmkgText = hasBmkg
-      ? bmkgList[0].title || 'Peringatan dini cuaca aktif di Sumatera Selatan.'
-      : 'Tidak ada peringatan dini BMKG aktif untuk Palembang saat dicek.';
-    wrapText(ctx, bmkgText, 100, 682, 880, 38, 2);
+      ? primaryBmkg.title || 'Peringatan dini cuaca aktif di Sumatera Selatan.'
+      : 'Tidak ada peringatan dini BMKG aktif untuk Sumsel saat dicek.';
+    wrapText(ctx, bmkgText, 100, 668, 880, 34, 2);
+
+    if (hasBmkg) {
+      const expStr = primaryBmkg.expires
+        ? new Date(primaryBmkg.expires).toLocaleTimeString('id-ID', {
+            timeZone: 'Asia/Jakarta',
+            hour: '2-digit',
+            minute: '2-digit'
+          })
+        : '';
+      const areaSnippet = primaryBmkg.areaDesc ? `Wilayah: ${primaryBmkg.areaDesc}` : '';
+      const expiryLabel = expStr ? `Berlaku sampai ${expStr} WIB` : '';
+      const metaLine = [expiryLabel, areaSnippet].filter(Boolean).join(' • ');
+      if (metaLine) {
+        ctx.fillStyle = palembangHit ? '#991b1b' : '#92400e';
+        ctx.font = '600 21px Inter, system-ui, sans-serif';
+        ctx.fillText(metaLine.length > 74 ? metaLine.slice(0, 73) + '…' : metaLine, 100, 756);
+      }
+    }
 
     // Card 3: Laporan Warga Aktif
     drawRoundedRect(ctx, 64, 808, 952, 345, 28, '#ffffff', '#cbd5e1');

@@ -10,6 +10,7 @@ import {
   Waves
 } from 'lucide-react';
 import { getWeatherAlertStatus, getWeatherAgeMinutes } from '../lib/weather';
+import { classifyBmkgAlertRegion } from '../lib/bmkgRegion';
 
 function formatBmkgTime(dateStr) {
   if (!dateStr) return '';
@@ -43,10 +44,9 @@ export default function WeatherWidget({ weather, onRefresh, topOffset = 116 }) {
   });
 
   const primaryAlert = bmkgAlerts[0];
-  const affectsPalembang = bmkgAlerts.some((a) => {
-    if (typeof a.affects_palembang === 'boolean') return a.affects_palembang;
-    return `${a.title || ''} ${a.description || ''}`.toLowerCase().includes('palembang');
-  });
+  const regionInfo = classifyBmkgAlertRegion(bmkgAlerts);
+  const affectsPalembang = regionInfo.affectsPalembang;
+  const regionLabel = regionInfo.label;
 
   return (
     <section style={{ top: `${topOffset}px` }} className="fixed right-3 z-20 w-[300px] max-w-[calc(100vw-24px)] bg-white/95 backdrop-blur-md border border-slate-200/80 shadow-lg rounded-2xl overflow-hidden">
@@ -54,7 +54,7 @@ export default function WeatherWidget({ weather, onRefresh, topOffset = 116 }) {
         <button
           type="button"
           onClick={() => setCollapsed((c) => !c)}
-          className="flex items-center gap-2 text-left min-w-0"
+          className="flex items-center gap-2 text-left min-w-0 min-h-[44px] sm:min-h-[32px]"
         >
           <CloudRain className="w-4 h-4 text-blue-600 shrink-0" />
           <span className="text-xs font-bold text-slate-800 whitespace-nowrap">Cuaca Palembang</span>
@@ -65,7 +65,32 @@ export default function WeatherWidget({ weather, onRefresh, topOffset = 116 }) {
           )}
         </button>
         <div className="flex items-center gap-1 shrink-0">
-          {!collapsed && (
+          {collapsed && (primaryAlert || weather.bmkgStatus === 'stale') && (
+        <button
+          type="button"
+          onClick={() => {
+            setCollapsed(false);
+            setBmkgExpanded(true);
+          }}
+          className={`w-full min-h-[44px] px-3 py-2 text-left text-[11px] border-t flex items-center justify-between gap-2 transition ${
+            primaryAlert
+              ? affectsPalembang
+                ? 'bg-red-50 hover:bg-red-100/80 border-red-200 text-red-900'
+                : 'bg-amber-50 hover:bg-amber-100/80 border-amber-200 text-amber-950'
+              : 'bg-amber-50 hover:bg-amber-100/80 border-amber-200 text-amber-950'
+          }`}
+        >
+          <div className="flex items-center gap-1.5 min-w-0">
+            <AlertTriangle className={`w-3.5 h-3.5 shrink-0 ${affectsPalembang ? 'text-red-600' : 'text-amber-700'}`} />
+            <span className="font-bold truncate">
+              {primaryAlert ? `BMKG: ${regionLabel}` : 'Data BMKG belum diperbarui'}
+            </span>
+          </div>
+          <span className="text-[10px] font-semibold underline shrink-0">Buka</span>
+        </button>
+      )}
+
+      {!collapsed && (
             <span
               className={`text-[9px] font-semibold px-1.5 py-0.5 rounded-full border whitespace-nowrap ${
                 isLive
@@ -81,7 +106,7 @@ export default function WeatherWidget({ weather, onRefresh, topOffset = 116 }) {
             onClick={onRefresh}
             aria-label="Muat ulang data cuaca"
             title="Muat Ulang Data Cuaca"
-            className="p-1 rounded-lg hover:bg-white text-slate-500 hover:text-blue-600 transition"
+            className="min-w-[44px] min-h-[44px] sm:min-w-[28px] sm:min-h-[28px] flex items-center justify-center p-1 rounded-lg hover:bg-white text-slate-500 hover:text-blue-600 transition"
           >
             <RefreshCw className="w-3.5 h-3.5" />
           </button>
@@ -89,7 +114,7 @@ export default function WeatherWidget({ weather, onRefresh, topOffset = 116 }) {
             type="button"
             onClick={() => setCollapsed((c) => !c)}
             aria-label={collapsed ? 'Buka panel cuaca' : 'Lipat panel cuaca'}
-            className="p-1 rounded-lg hover:bg-white text-slate-500 transition"
+            className="min-w-[44px] min-h-[44px] sm:min-w-[28px] sm:min-h-[28px] flex items-center justify-center p-1 rounded-lg hover:bg-white text-slate-500 transition"
           >
             {collapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
           </button>
@@ -208,7 +233,7 @@ export default function WeatherWidget({ weather, onRefresh, topOffset = 116 }) {
                           : 'bg-amber-200/90 text-amber-900'
                       }`}
                     >
-                      {affectsPalembang ? 'Palembang terdampak' : 'Wilayah Sumsel lain'}
+                      {regionLabel}
                     </span>
                   </div>
                   <p

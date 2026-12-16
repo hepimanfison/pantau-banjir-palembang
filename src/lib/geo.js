@@ -120,7 +120,7 @@ export const HISTORICAL_HOTSPOTS = [
     thresholdMm: 40,
     tidalSensitive: false,
     cause: 'Sedimentasi tinggi dan penumpukan sampah pada saluran crossdrain.',
-    altRoute: 'Gunakan lajur tengah yang lebih tinggi atau Jl. Soekarno-Hatta.'
+    altRoute: 'Gunakan jalur alternatif Jl. Soekarno-Hatta.'
   },
   {
     id: 'hs-asrama-haji',
