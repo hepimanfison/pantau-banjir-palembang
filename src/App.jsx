@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Waves, PanelLeft, X, Shield, ChevronLeft, ChevronRight, Layers,
-  ChevronDown, MapPin, ShieldCheck, CloudRain, PlusCircle, Crosshair, Navigation, Car, AlertTriangle, Info, HeartPulse, Bell, WifiOff, Map as MapIcon, Send
+  ChevronDown, MapPin, ShieldCheck, CloudRain, PlusCircle, Crosshair, Navigation, Car, AlertTriangle, Info, HeartPulse, Bell, WifiOff, Map as MapIcon, Send, Archive
 } from 'lucide-react';
 import FloodMap from './components/FloodMap';
 import WeatherWidget from './components/WeatherWidget';
@@ -15,6 +15,7 @@ import AboutMethodModal from './components/AboutMethodModal';
 import PostFloodHealthModal from './components/PostFloodHealthModal';
 import TelegramAlertModal from './components/TelegramAlertModal';
 import LiteModeView from './components/LiteModeView';
+import ArchiveModal from './components/ArchiveModal';
 import {
   getSavedLiteMode,
   saveLiteMode,
@@ -77,6 +78,7 @@ export default function App() {
   const [aboutModalOpen, setAboutModalOpen] = useState(false);
   const [healthModalOpen, setHealthModalOpen] = useState(false);
   const [telegramModalOpen, setTelegramModalOpen] = useState(false);
+  const [archiveModalOpen, setArchiveModalOpen] = useState(false);
   const [isPickMode, setIsPickMode] = useState(false);
   const [pickPurpose, setPickPurpose] = useState('report'); // 'report' | 'proximity'
   const [pickedCoords, setPickedCoords] = useState(null);
@@ -701,6 +703,15 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => setArchiveModalOpen(true)}
+              aria-label="Arsip Kejadian dan CSV Terbuka"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-xs font-semibold transition shrink-0"
+            >
+              <Archive className="w-3.5 h-3.5 text-indigo-600" />
+              <span className="hidden sm:inline">Arsip</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setAboutModalOpen(true)}
               aria-label="Tentang dan Metode"
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition shrink-0"
@@ -1032,6 +1043,12 @@ export default function App() {
         isOpen={telegramModalOpen}
         onClose={() => setTelegramModalOpen(false)}
         userLocation={userLocation}
+        onToast={showToast}
+      />
+
+      <ArchiveModal
+        isOpen={archiveModalOpen}
+        onClose={() => setArchiveModalOpen(false)}
         onToast={showToast}
       />
 

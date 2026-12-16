@@ -138,6 +138,31 @@ export const DataService = {
     return list.filter((r) => this.isReportActiveWindow(r));
   },
 
+  async fetchArchiveReports(days = 90) {
+    const cutoffIso =
+      Number(days) > 0
+        ? new Date(Date.now() - Number(days) * 24 * 3600 * 1000).toISOString()
+        : null;
+
+    if (isSupabaseConfigured) {
+      let q = supabase
+        .from('flood_reports')
+        .select(PUBLIC_REPORT_COLUMNS)
+        .order('created_at', { ascending: false })
+        .limit(1000);
+      if (cutoffIso) {
+        q = q.gte('created_at', cutoffIso);
+      }
+      const { data, error } = await q;
+      if (error) throw error;
+      return data || [];
+    }
+    const saved = safeGet(STORAGE_KEYS.REPORTS, null);
+    const list = Array.isArray(saved) ? saved : getLocalMockReports();
+    if (!cutoffIso) return list;
+    return list.filter((r) => new Date(r.created_at).getTime() >= new Date(cutoffIso).getTime());
+  },
+
   async fetchRiskLayers() {
     if (isSupabaseConfigured) {
       const { data, error } = await supabase
