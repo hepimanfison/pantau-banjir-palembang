@@ -17,12 +17,34 @@ const CORS_HEADERS = {
 };
 
 const PALEMBANG_CENTER = { latitude: -2.9761, longitude: 104.7754 };
+const PLACES_RATE_WINDOW_MS = 60 * 1000;
+const PLACES_MAX_REQ_PER_MIN = 60;
+const placesIpBuckets = new Map();
+
+function checkPlacesRateLimit(ip) {
+  const now = Date.now();
+  const list = (placesIpBuckets.get(ip) || []).filter((ts) => now - ts < PLACES_RATE_WINDOW_MS);
+  if (list.length >= PLACES_MAX_REQ_PER_MIN) {
+    placesIpBuckets.set(ip, list);
+    return false;
+  }
+  list.push(now);
+  placesIpBuckets.set(ip, list);
+  return true;
+}
 
 export async function onRequest(context) {
   const { request, env } = context;
 
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
+  }
+  const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
+  if (!checkPlacesRateLimit(clientIp)) {
+    return new Response(
+      JSON.stringify({ ok: false, error: 'Terlalu banyak permintaan pencarian lokasi. Coba lagi sebentar lagi.' }),
+      { status: 429, headers: CORS_HEADERS }
+    );
   }
 
   const apiKey = env?.GOOGLE_MAPS_API_KEY;

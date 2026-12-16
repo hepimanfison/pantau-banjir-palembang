@@ -6,6 +6,7 @@ import {
 import FloodMap from './components/FloodMap';
 import WeatherWidget from './components/WeatherWidget';
 import ReportDetailCard from './components/ReportDetailCard';
+import OfflineQueueModal from './components/OfflineQueueModal';
 import ReportFormModal from './components/ReportFormModal';
 import AdminDashboard from './components/AdminDashboard';
 import RainSimulatorPanel from './components/RainSimulatorPanel';
@@ -106,6 +107,7 @@ export default function App() {
   const [weatherCacheTime, setWeatherCacheTime] = useState(() => loadCachedWeather()?.savedAt || null);
   const [offlineQueue, setOfflineQueue] = useState(() => getOfflineQueue());
   const [isSyncingQueue, setIsSyncingQueue] = useState(false);
+  const [queueModalOpen, setQueueModalOpen] = useState(false);
   const headerRef = useRef(null);
   const [headerBottom, setHeaderBottom] = useState(116);
 
@@ -176,46 +178,44 @@ export default function App() {
     }
   }, []);
 
-  const syncOfflineQueue = useCallback(async () => {
-    const pending = getOfflineQueue();
-    if (!pending.length || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+  // Unggah foto (jika ada) lalu kirim laporan. Token Turnstile sekali pakai: kalau ada foto,
+  // token habis saat unggah dan laporan memakai tiket dari server.
+  const submitToServer = useCallback(async (fields, photoBlob, turnstileToken) => {
+    let photo = null;
+    if (isSupabaseConfigured && photoBlob) {
+      photo = await DataService.uploadPhoto(photoBlob, turnstileToken);
+    }
+    return DataService.createReport(
+      {
+        location_name: fields.location_name,
+        latitude: fields.latitude,
+        longitude: fields.longitude,
+        severity: fields.severity,
+        water_depth_cm: fields.water_depth_cm,
+        depth_category: fields.depth_category || 'tidak_tahu',
+        description: fields.description,
+        photo_url: isSupabaseConfigured ? '' : fields.photoDataUrl || '',
+        photo_file_name: photo?.fileName || '',
+        report_ticket: photo?.reportTicket || '',
+        turnstile_token: photo ? '' : turnstileToken
+      },
+      riskLayers
+    );
+  }, [riskLayers]);
+
+  const sendQueuedReport = useCallback(async (item, turnstileToken = '') => {
     setIsSyncingQueue(true);
-    let sentCount = 0;
-    for (const item of [...pending].reverse()) {
-      try {
-        let photoUrl = '';
-        if (isSupabaseConfigured && item.photoDataUrl) {
-          const blob = dataUrlToBlob(item.photoDataUrl);
-          if (blob) {
-            photoUrl = await DataService.uploadPhoto(blob);
-          }
-        }
-        await DataService.createReport(
-          {
-            location_name: item.location_name,
-            latitude: item.latitude,
-            longitude: item.longitude,
-            severity: item.severity,
-            water_depth_cm: item.water_depth_cm,
-            depth_category: item.depth_category || 'tidak_tahu',
-            description: item.description,
-            photo_url: photoUrl
-          },
-          riskLayers
-        );
-        const remaining = removeFromOfflineQueue(item.localId);
-        setOfflineQueue(remaining);
-        sentCount += 1;
-      } catch {
-        // Biarkan tetap di antrean jika masih gagal
-      }
-    }
-    setIsSyncingQueue(false);
-    if (sentCount > 0) {
-      showToast(`${sentCount} laporan dari antrean offline berhasil dikirim!`, 'success');
+    try {
+      await submitToServer(item, item.photoDataUrl ? dataUrlToBlob(item.photoDataUrl) : null, turnstileToken);
+      const remaining = removeFromOfflineQueue(item.localId);
+      setOfflineQueue(remaining);
+      if (!remaining.length) setQueueModalOpen(false);
+      showToast('Laporan tersimpan berhasil dikirim!', 'success');
       loadAll();
+    } finally {
+      setIsSyncingQueue(false);
     }
-  }, [riskLayers, loadAll, showToast]);
+  }, [submitToServer, loadAll, showToast]);
 
   const toggleLiteMode = useCallback(() => {
     setLiteMode((prev) => {
@@ -245,7 +245,7 @@ export default function App() {
       showToast('Koneksi internet kembali aktif. Memperbarui data...', 'success');
       loadAll();
       loadWeather();
-      syncOfflineQueue();
+      if (getOfflineQueue().length > 0) setQueueModalOpen(true);
     };
     const handleOffline = () => {
       setIsOnline(false);
@@ -257,7 +257,7 @@ export default function App() {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [loadAll, loadWeather, syncOfflineQueue, showToast]);
+  }, [loadAll, loadWeather, showToast]);
 
   const filteredReports = useMemo(() => {
     const sorted = [...reports].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
@@ -309,7 +309,7 @@ export default function App() {
     }
   }, [reports]);
 
-  const handleVote = async (voteType) => {
+  const handleVote = async (voteType, turnstileToken = '') => {
     if (!selectedReport) return;
     const prevVote = votes[selectedReport.id] || null;
     if (prevVote === voteType) {
@@ -317,7 +317,7 @@ export default function App() {
       return;
     }
     try {
-      const { updated, autoReceded } = await DataService.voteReport(selectedReport, voteType, prevVote);
+      const { updated, autoReceded } = await DataService.voteReport(selectedReport, voteType, prevVote, turnstileToken);
       const nextVotes = { ...votes, [selectedReport.id]: voteType };
       setVotes(nextVotes);
       DataService.saveVotes(nextVotes);
@@ -339,7 +339,7 @@ export default function App() {
       setOfflineQueue(queue);
       setSidebarTab('reports');
       showToast(
-        'Sedang offline. Laporan disimpan di antrean ("Belum terkirim") dan akan dikirim saat online.',
+        'Sedang offline. Laporan disimpan di antrean ("Belum terkirim") dan bisa dikirim saat online.',
         'warning'
       );
     };
@@ -350,23 +350,7 @@ export default function App() {
     }
 
     try {
-      let photoUrl = form.photoDataUrl || '';
-      if (isSupabaseConfigured && form.photoBlob) {
-        photoUrl = await DataService.uploadPhoto(form.photoBlob);
-      }
-      const created = await DataService.createReport(
-        {
-          location_name: form.location_name,
-          latitude: form.latitude,
-          longitude: form.longitude,
-          severity: form.severity,
-          water_depth_cm: form.water_depth_cm,
-          depth_category: form.depth_category || 'tidak_tahu',
-          description: form.description,
-          photo_url: photoUrl
-        },
-        riskLayers
-      );
+      const created = await submitToServer(form, form.photoBlob, form.turnstileToken || '');
       setReports((prev) => {
         const next = [created, ...prev];
         saveCachedReports(next);
@@ -378,7 +362,9 @@ export default function App() {
       showToast(
         created.in_risk_zone
           ? 'Laporan terkirim! Lokasi berada di Zona Rawan Banjir Historis.'
-          : 'Laporan banjir berhasil dikirim!',
+          : form.photoBlob
+            ? 'Laporan terkirim! Foto tampil setelah ditinjau pengelola.'
+            : 'Laporan banjir berhasil dikirim!',
         'success'
       );
     } catch (err) {
@@ -392,6 +378,32 @@ export default function App() {
       }
       showToast(`Gagal mengirim laporan: ${err.message}`, 'error');
       throw err;
+    }
+  };
+
+  // Satu jalur untuk semua tindakan pengelola. Mode lokal tanpa Supabase mengubah data di browser.
+  const runModeration = async (id, action, localPatch, severity = '') => {
+    try {
+      let updated = null;
+      if (isSupabaseConfigured) {
+        updated = (await DataService.moderateReport(id, action, severity)).data;
+      } else if (action === 'delete') {
+        await DataService.deleteReport(id);
+      } else {
+        updated = await DataService.updateReport(id, localPatch);
+      }
+      if (action === 'delete' || action === 'hide') {
+        setReports((prev) => prev.filter((r) => r.id !== id));
+        setSelectedReportId((sel) => (sel === id ? null : sel));
+      } else if (action === 'unhide') {
+        loadAll();
+      } else if (updated) {
+        setReports((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      }
+      return true;
+    } catch (err) {
+      showToast(err?.message || 'Tindakan pengelola gagal.', 'error');
+      return false;
     }
   };
 
@@ -480,7 +492,7 @@ export default function App() {
           onChangeFilter={setActiveFilter}
           offlineQueue={offlineQueue}
           isSyncingQueue={isSyncingQueue}
-          onSyncQueue={syncOfflineQueue}
+          onSyncQueue={() => setQueueModalOpen(true)}
           onRemoveQueued={(localId) => setOfflineQueue(removeFromOfflineQueue(localId))}
           hotspotEvaluations={hotspotEvaluations}
           onRefresh={() => { loadAll(); loadWeather(); showToast('Memperbarui data...', 'info'); }}
@@ -561,7 +573,7 @@ export default function App() {
             {isOnline && offlineQueue.length > 0 && (
               <button
                 type="button"
-                onClick={syncOfflineQueue}
+                onClick={() => setQueueModalOpen(true)}
                 disabled={isSyncingQueue}
                 className="min-h-[44px] sm:min-h-[32px] px-3 py-2 sm:py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold transition inline-flex items-center gap-1"
               >
@@ -983,6 +995,16 @@ export default function App() {
       </>
       )}
 
+      <OfflineQueueModal
+        isOpen={queueModalOpen}
+        queue={offlineQueue}
+        isOnline={isOnline}
+        requireVerification={isSupabaseConfigured}
+        onSendItem={sendQueuedReport}
+        onRemoveItem={(localId) => setOfflineQueue(removeFromOfflineQueue(localId))}
+        onClose={() => setQueueModalOpen(false)}
+      />
+
       <ReportDetailCard
         report={selectedReport}
         allReports={reports}
@@ -990,9 +1012,9 @@ export default function App() {
         userVote={selectedReport ? votes[selectedReport.id] : null}
         onClose={() => setSelectedReportId(null)}
         onVote={handleVote}
-        onFlag={async (rep) => {
+        onFlag={async (rep, turnstileToken = '') => {
           try {
-            await DataService.flagReport(rep.id, 'Dilaporkan warga melalui tombol Laporkan konten');
+            await DataService.flagReport(rep.id, 'Dilaporkan warga melalui tombol Laporkan konten', turnstileToken);
             showToast('Terima kasih. Laporan konten telah dikirim untuk ditinjau pengelola.', 'info');
           } catch (err) {
             showToast(err.message || 'Gagal melaporkan konten.', 'error');
@@ -1047,6 +1069,8 @@ export default function App() {
       )}
 
       <ReportFormModal
+        isOnline={isOnline}
+        requireVerification={isSupabaseConfigured}
         isOpen={reportModalOpen}
         pickedCoords={pickedCoords}
         riskLayers={riskLayers}
@@ -1145,21 +1169,27 @@ export default function App() {
             showToast('Keluar dari sesi pengelola.', 'info');
           }}
           onToggleVerify={async (rep) => {
-            const updated = await DataService.updateReport(rep.id, { is_verified: !rep.is_verified });
-            setReports((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-            showToast(updated.is_verified ? 'Laporan ditandai ditinjau.' : 'Status tinjauan dibatalkan.', 'success');
+            const next = !rep.is_verified;
+            const ok = await runModeration(rep.id, next ? 'verify' : 'unverify', { is_verified: next });
+            if (ok) showToast(next ? 'Laporan ditandai ditinjau.' : 'Status tinjauan dibatalkan.', 'success');
           }}
           onChangeStatus={async (id, val) => {
-            const patch = val === 'receded' ? { status: 'receded' } : { status: 'active', severity: val };
-            const updated = await DataService.updateReport(id, patch);
-            setReports((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-            showToast('Status laporan diperbarui.', 'success');
+            const ok = val === 'receded'
+              ? await runModeration(id, 'recede', { status: 'receded' })
+              : await runModeration(id, 'set_severity', { status: 'active', severity: val }, val);
+            if (ok) showToast('Status laporan diperbarui.', 'success');
+          }}
+          onHideReport={async (id) => {
+            const ok = await runModeration(id, 'hide', { status: 'hidden' });
+            if (ok) showToast('Laporan disembunyikan dan dicatat di log.', 'info');
+          }}
+          onUnhideReport={async (id) => {
+            const ok = await runModeration(id, 'unhide', { status: 'active' });
+            if (ok) showToast('Laporan ditampilkan lagi selama masih berlaku.', 'success');
           }}
           onDeleteReport={async (rep) => {
-            await DataService.deleteReport(rep.id);
-            setReports((prev) => prev.filter((r) => r.id !== rep.id));
-            if (selectedReportId === rep.id) setSelectedReportId(null);
-            showToast('Laporan dihapus.', 'info');
+            const ok = await runModeration(rep.id, 'delete', null);
+            if (ok) showToast('Laporan dihapus.', 'info');
           }}
           onUploadGeoJSON={async (layer) => {
             const created = await DataService.addRiskLayer(layer);

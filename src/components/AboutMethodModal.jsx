@@ -197,6 +197,17 @@ export default function AboutMethodModal({ isOpen, onClose }) {
               </p>
             </div>
           </section>
+
+          <section className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+            <h3 className="text-xs font-bold text-slate-900">Anti-spam, foto &amp; asisten AI</h3>
+            <ul className="list-disc pl-5 space-y-1 text-xs text-slate-600 leading-relaxed">
+              <li>Penanda perangkat dan alamat IP disimpan dalam bentuk hash (HMAC-SHA256) paling lama <strong>7 hari</strong> untuk membatasi spam, menentukan status surut (minimal 2 perangkat dan 2 jaringan berbeda), dan menghitung pelapor berbeda.</li>
+              <li>Formulir memakai <strong>Cloudflare Turnstile</strong> untuk mencegah bot. Cloudflare memproses data browser dan alamat IP Anda saat verifikasi.</li>
+              <li>Foto baru tampil ke publik setelah ditinjau pengelola. Data lokasi di dalam file foto dihapus saat diunggah.</li>
+              <li>Jika Anda mengobrol dengan bot Telegram, <strong>teks pertanyaan Anda dikirim ke Google Gemini</strong> bersama data jarak laporan dan peringatan BMKG. Nama, label lokasi, dan koordinat Anda tidak ikut dikirim. Jangan menulis data pribadi di pertanyaan.</li>
+              <li>Notifikasi bahaya memakai template tetap tanpa AI, dan butuh minimal 3 pelapor dari 2 sumber berbeda.</li>
+            </ul>
+          </section>
         </div>
 
         <div className="px-5 py-3 border-t border-slate-100 bg-slate-50 flex justify-end shrink-0">

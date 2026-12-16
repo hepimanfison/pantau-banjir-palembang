@@ -132,7 +132,6 @@ export default function ArchiveModal({ isOpen, onClose, onToast }) {
     }
 
     const headers = [
-      'id',
       'waktu_mulai_wib',
       'waktu_berakhir_atau_surut_wib',
       'lokasi',
@@ -158,7 +157,6 @@ export default function ArchiveModal({ isOpen, onClose, onToast }) {
           ? 'Laporan warga (ditinjau pengelola)'
           : 'Laporan warga (belum diverifikasi)';
         return [
-          r.id,
           formatWib(r.created_at),
           r.expires_at ? formatWib(r.expires_at) : '-',
           r.location_name || '',

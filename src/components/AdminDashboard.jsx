@@ -1,14 +1,15 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
-  ArrowLeft, Database, Download, RotateCcw, LogOut, FileText,
-  AlertCircle, Clock, CheckCircle2, Search, Trash2, Copy, X
+  ArrowLeft, Download, RotateCcw, LogOut, FileText,
+  AlertCircle, Clock, CheckCircle2, Search, Trash2
 } from 'lucide-react';
 import {
   ResponsiveContainer, ComposedChart, Bar, Line, XAxis, YAxis,
   CartesianGrid, Tooltip, Legend
 } from 'recharts';
 import { RISK_STYLE_MAP, getSeverityMeta } from '../lib/geo';
-import { SUPABASE_SQL_SCHEMA, isSupabaseConfigured } from '../lib/supabase';
+import { isSupabaseConfigured } from '../lib/supabase';
+import { DataService } from '../lib/dataService';
 
 export default function AdminDashboard({
   reports,
@@ -18,6 +19,8 @@ export default function AdminDashboard({
   onLogout,
   onToggleVerify,
   onChangeStatus,
+  onHideReport,
+  onUnhideReport,
   onDeleteReport,
   onUploadGeoJSON,
   onToggleRiskLayer,
@@ -27,10 +30,35 @@ export default function AdminDashboard({
 }) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [showSqlModal, setShowSqlModal] = useState(false);
   const [layerName, setLayerName] = useState('');
   const [layerRisk, setLayerRisk] = useState('high');
   const [layerFile, setLayerFile] = useState(null);
+  const [flags, setFlags] = useState([]);
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [hidden, setHidden] = useState([]);
+  const [photos, setPhotos] = useState({});
+
+  const loadModeration = async () => {
+    try {
+      const res = await DataService.fetchModerationQueue();
+      setFlags(res.flags || []);
+      setAuditLogs(res.auditLogs || []);
+      setHidden(res.hidden || []);
+      setPhotos(Object.fromEntries((res.photos || []).map((p) => [p.report_id, p.url])));
+    } catch (err) {
+      onToast(err?.message || 'Gagal memuat antrean moderasi.', 'error');
+    }
+  };
+
+  useEffect(() => {
+    loadModeration();
+  }, []);
+
+  // Jalankan tindakan, lalu muat ulang antrean & log supaya catatannya langsung terlihat
+  const act = async (fn, ...args) => {
+    await fn(...args);
+    await loadModeration();
+  };
 
   const stats = useMemo(() => ({
     total: reports.length,
@@ -85,15 +113,6 @@ export default function AdminDashboard({
     onToast('Rekap CSV berhasil diunduh.', 'success');
   };
 
-  const handleCopySql = async () => {
-    try {
-      await navigator.clipboard.writeText(SUPABASE_SQL_SCHEMA);
-      onToast('Skema SQL Supabase berhasil disalin!', 'success');
-    } catch {
-      onToast('Gagal menyalin otomatis. Silakan blok teks SQL secara manual.', 'warning');
-    }
-  };
-
   const handleGeoSubmit = (e) => {
     e.preventDefault();
     if (!layerName.trim() || !layerFile) return;
@@ -132,10 +151,6 @@ export default function AdminDashboard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => setShowSqlModal(true)} className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold">
-            <Database className="w-4 h-4" />
-            Lihat Skema SQL Supabase
-          </button>
           <button type="button" onClick={handleExportCSV} className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold">
             <Download className="w-4 h-4" />
             Unduh CSV
@@ -293,11 +308,16 @@ export default function AdminDashboard({
                             {rep.in_risk_zone && <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold">Zona Rawan</span>}
                             {rep.is_verified && <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[10px] font-semibold">Terverifikasi</span>}
                           </div>
+                          {photos[rep.id] && (
+                            <a href={photos[rep.id]} target="_blank" rel="noopener noreferrer" className="inline-block mt-1 text-[11px] font-semibold text-blue-700 underline">
+                              {rep.is_verified ? 'Lihat foto' : 'Tinjau foto (belum dipublikasikan)'}
+                            </a>
+                          )}
                         </td>
                         <td className="py-3 px-4 whitespace-nowrap">
                           <div className="flex items-center gap-2">
                             <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${meta.badgeClass}`}>{rep.water_depth_cm} cm</span>
-                            <select value={val} onChange={(e) => onChangeStatus(rep.id, e.target.value)} className="px-2 py-1 rounded-lg border border-slate-200 text-[11px] bg-white">
+                            <select value={val} aria-label={`Ubah status ${rep.location_name}`} onChange={(e) => act(onChangeStatus, rep.id, e.target.value)} className="px-2 py-1 rounded-lg border border-slate-200 text-[11px] bg-white">
                               <option value="high">Aktif - Tinggi</option>
                               <option value="medium">Aktif - Sedang</option>
                               <option value="low">Aktif - Rendah</option>
@@ -310,10 +330,13 @@ export default function AdminDashboard({
                           <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-semibold">Surut: {rep.receded_count}</span>
                         </td>
                         <td className="py-3 px-4 whitespace-nowrap text-right">
-                          <button type="button" onClick={() => onToggleVerify(rep)} className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold mr-1.5 ${rep.is_verified ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-emerald-600 text-white'}`}>
+                          <button type="button" onClick={() => act(onToggleVerify, rep)} className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold mr-1.5 ${rep.is_verified ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-emerald-600 text-white'}`}>
                             {rep.is_verified ? 'Batal Verifikasi' : 'Verifikasi'}
                           </button>
-                          <button type="button" onClick={() => onDeleteReport(rep)} className="p-1.5 rounded-lg bg-red-50 text-red-600 border border-red-200">
+                          <button type="button" onClick={() => act(onHideReport, rep.id)} className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold mr-1.5 bg-slate-100 text-slate-700 border border-slate-200">
+                            Sembunyikan
+                          </button>
+                          <button type="button" aria-label={`Hapus laporan ${rep.location_name}`} onClick={() => { if (window.confirm('Hapus laporan ini permanen? Tindakan ini tidak bisa dibatalkan.')) act(onDeleteReport, rep); }} className="p-1.5 rounded-lg bg-red-50 text-red-600 border border-red-200">
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </td>
@@ -325,34 +348,75 @@ export default function AdminDashboard({
             </table>
           </div>
         </div>
-      </main>
 
-      {/* Modal Skema SQL Supabase */}
-      {showSqlModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
-            <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Database className="w-4 h-4 text-emerald-400" />
-                <h2 className="text-sm font-bold">Setup Database Supabase (SQL + RLS + Realtime)</h2>
-              </div>
-              <button type="button" onClick={() => setShowSqlModal(false)} className="p-1 rounded-lg hover:bg-white/10">
-                <X className="w-4 h-4" />
+        {/* Antrean Moderasi (report_flags) & Log Audit Pengelola */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold text-slate-900">Laporan Konten Warga (report_flags)</h2>
+              <button type="button" onClick={loadModeration} className="text-[11px] font-semibold text-blue-600 hover:underline">
+                Muat ulang
               </button>
             </div>
-            <div className="p-5 overflow-y-auto custom-scrollbar space-y-3">
-              <div className="flex items-center justify-between bg-slate-800 text-slate-200 px-4 py-2 rounded-t-xl text-xs font-mono">
-                <span>supabase/schema.sql</span>
-                <button type="button" onClick={handleCopySql} className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-sans font-bold">
-                  <Copy className="w-3.5 h-3.5" />
-                  Salin Skema SQL Supabase
-                </button>
+            {flags.length === 0 ? (
+              <p className="text-xs text-slate-500">Belum ada laporan konten yang menunggu tinjauan.</p>
+            ) : (
+              <div className="space-y-2 max-h-56 overflow-y-auto">
+                {flags.map((f) => (
+                  <div key={f.id} className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-800 truncate">{f.reason}</p>
+                      <p className="text-[10px] text-slate-500">{f.flood_reports?.location_name || `ID ${String(f.report_id).slice(0, 8)}…`}</p>
+                    </div>
+                    {f.flood_reports?.status === 'hidden' ? (
+                      <span className="text-[11px] font-semibold text-slate-500 shrink-0">Sudah disembunyikan</span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => act(onHideReport, f.report_id)}
+                        className="px-2.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold shrink-0"
+                      >
+                        Sembunyikan
+                      </button>
+                    )}
+                  </div>
+                ))}
               </div>
-              <pre className="bg-slate-950 text-emerald-300 p-4 rounded-b-xl text-[11px] overflow-x-auto font-mono">{SUPABASE_SQL_SCHEMA}</pre>
-            </div>
+            )}
           </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-2.5">
+            <h2 className="text-sm font-bold text-slate-900">Log Audit Tindakan Pengelola (admin_audit_logs)</h2>
+            {auditLogs.length === 0 ? (
+              <p className="text-xs text-slate-500">Belum ada catatan tindakan moderasi.</p>
+            ) : (
+              <div className="space-y-1.5 max-h-56 overflow-y-auto">
+                {auditLogs.map((log) => (
+                  <div key={log.id} className="p-2 rounded-lg bg-slate-50 border border-slate-100 text-[11px] flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-800">{log.action} ({log.target_table})</span>
+                    <span className="text-slate-500">{new Date(log.created_at).toLocaleString('id-ID')}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {hidden.length > 0 && (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-2 lg:col-span-2">
+              <h2 className="text-sm font-bold text-slate-900">Laporan yang disembunyikan</h2>
+              {hidden.map((h) => (
+                <div key={h.id} className="p-2 rounded-lg bg-slate-50 border border-slate-100 text-xs flex items-center justify-between gap-2">
+                  <span className="truncate">{h.location_name}</span>
+                  <button type="button" onClick={() => act(onUnhideReport, h.id)} className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-[11px] font-semibold shrink-0">
+                    Tampilkan lagi
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
-      )}
+      </main>
+
     </div>
   );
 }

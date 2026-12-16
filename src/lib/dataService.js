@@ -129,6 +129,7 @@ export const DataService = {
       const { data, error } = await supabase
         .from('flood_reports')
         .select(PUBLIC_REPORT_COLUMNS)
+        .in('status', ['active', 'receded'])
         .order('created_at', { ascending: false });
       if (error) throw error;
       return (data || []).filter((r) => this.isReportActiveWindow(r));
@@ -139,28 +140,42 @@ export const DataService = {
   },
 
   async fetchArchiveReports(days = 90) {
+    const safeDays = Number.isFinite(Number(days)) && Number(days) >= 0 ? Math.floor(Number(days)) : 90;
     const cutoffIso =
-      Number(days) > 0
-        ? new Date(Date.now() - Number(days) * 24 * 3600 * 1000).toISOString()
+      safeDays > 0
+        ? new Date(Date.now() - safeDays * 24 * 3600 * 1000).toISOString()
         : null;
 
     if (isSupabaseConfigured) {
-      let q = supabase
-        .from('flood_reports')
-        .select(PUBLIC_REPORT_COLUMNS)
-        .order('created_at', { ascending: false })
-        .limit(1000);
-      if (cutoffIso) {
-        q = q.gte('created_at', cutoffIso);
+      const res = await fetch(`/api/archive?days=${safeDays}&limit=1000`);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.ok) {
+        throw new Error(json?.error || 'Gagal memuat arsip dari server.');
       }
-      const { data, error } = await q;
-      if (error) throw error;
-      return data || [];
+      return Array.isArray(json.rows) ? json.rows : [];
     }
     const saved = safeGet(STORAGE_KEYS.REPORTS, null);
     const list = Array.isArray(saved) ? saved : getLocalMockReports();
-    if (!cutoffIso) return list;
-    return list.filter((r) => new Date(r.created_at).getTime() >= new Date(cutoffIso).getTime());
+    const filtered = list.filter(
+      (r) =>
+        (r.status === 'active' || r.status === 'receded') &&
+        (!cutoffIso || new Date(r.created_at).getTime() >= new Date(cutoffIso).getTime())
+    );
+    return filtered.map((r) => ({
+      created_at: r.created_at,
+      expires_at: r.expires_at ?? null,
+      location_name: r.location_name || '',
+      latitude: Number.isFinite(Number(r.latitude)) ? Number(Number(r.latitude).toFixed(4)) : null,
+      longitude: Number.isFinite(Number(r.longitude)) ? Number(Number(r.longitude).toFixed(4)) : null,
+      severity: r.severity || '',
+      water_depth_cm: r.water_depth_cm ?? null,
+      depth_category: r.depth_category || '',
+      status: r.status,
+      is_verified: Boolean(r.is_verified),
+      still_flooded_count: Number(r.still_flooded_count) || 0,
+      receded_count: Number(r.receded_count) || 0,
+      in_risk_zone: Boolean(r.in_risk_zone)
+    }));
   },
 
   async fetchRiskLayers() {
@@ -177,18 +192,24 @@ export const DataService = {
     return Array.isArray(saved) && saved.length ? saved : getDefaultRiskLayers();
   },
 
-  async uploadPhoto(blob) {
-    if (!blob) return '';
+  async uploadPhoto(blob, turnstileToken = '') {
+    if (!blob) return null;
     if (isSupabaseConfigured) {
-      const fileName = `flood_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.jpg`;
-      const { error } = await supabase.storage
-        .from('report-photos')
-        .upload(fileName, blob, { contentType: 'image/jpeg', upsert: false });
-      if (error) throw error;
-      const { data } = supabase.storage.from('report-photos').getPublicUrl(fileName);
-      return data?.publicUrl || '';
+      const formData = new FormData();
+      formData.append('file', blob, 'laporan.jpg');
+      formData.append('device_token', getOrCreateDeviceToken());
+      if (turnstileToken) formData.append('turnstile_token', turnstileToken);
+      const res = await fetch('/api/upload-photo', {
+        method: 'POST',
+        body: formData
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.ok) {
+        throw new Error(json?.error || 'Gagal mengunggah foto laporan.');
+      }
+      return { fileName: json.fileName || '', reportTicket: json.reportTicket || '' };
     }
-    return '';
+    return null;
   },
 
   async createReport(payload, riskLayers) {
@@ -220,7 +241,9 @@ export const DataService = {
           longitude: payload.longitude,
           depth_category: payload.depth_category || 'tidak_tahu',
           description: payload.description || '',
-          photo_url: payload.photo_url || '',
+          photo_file_name: payload.photo_file_name || '',
+          report_ticket: payload.report_ticket || '',
+          turnstile_token: payload.turnstile_token || '',
           in_risk_zone: inRisk
         })
       });
@@ -242,7 +265,7 @@ export const DataService = {
     return localRecord;
   },
 
-  async voteReport(report, voteType, previousVote = null) {
+  async voteReport(report, voteType, previousVote = null, turnstileToken = '') {
     if (previousVote === voteType) {
       return { updated: report, autoReceded: false };
     }
@@ -268,7 +291,8 @@ export const DataService = {
           action: 'vote',
           device_token: getOrCreateDeviceToken(),
           report_id: report.id,
-          vote: voteType
+          vote: voteType,
+          turnstile_token: turnstileToken
         })
       });
       const json = await res.json();
@@ -295,7 +319,7 @@ export const DataService = {
     return { updated: updatedRow, autoReceded: shouldRecede && report.status !== 'receded' };
   },
 
-  async flagReport(reportId, reason = 'Konten tidak pantas / laporan keliru') {
+  async flagReport(reportId, reason = 'Konten tidak pantas / laporan keliru', turnstileToken = '') {
     if (isSupabaseConfigured) {
       const res = await fetch('/api/reports', {
         method: 'POST',
@@ -304,7 +328,8 @@ export const DataService = {
           action: 'flag',
           device_token: getOrCreateDeviceToken(),
           report_id: reportId,
-          reason
+          reason,
+          turnstile_token: turnstileToken
         })
       });
       const json = await res.json();
@@ -322,7 +347,7 @@ export const DataService = {
         .from('flood_reports')
         .update(patch)
         .eq('id', id)
-        .select()
+        .select(PUBLIC_REPORT_COLUMNS)
         .single();
       if (error) throw error;
       return data;
@@ -336,6 +361,43 @@ export const DataService = {
     });
     safeSet(STORAGE_KEYS.REPORTS, nextList);
     return updatedRow;
+  },
+
+  async fetchModerationQueue() {
+    if (!isSupabaseConfigured || !supabase) return { flags: [], auditLogs: [], hidden: [], photos: [] };
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData?.session?.access_token;
+    if (!token) return { flags: [], auditLogs: [], hidden: [], photos: [] };
+    const res = await fetch('/api/admin-moderation', {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json?.ok) throw new Error(json?.error || 'Gagal memuat antrean moderasi.');
+    return {
+      flags: json.flags || [],
+      auditLogs: json.auditLogs || [],
+      hidden: json.hidden || [],
+      photos: json.photos || []
+    };
+  },
+
+  /** Semua tindakan pengelola lewat server supaya tercatat di admin_audit_logs. */
+  async moderateReport(reportId, action, severity = '') {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData?.session?.access_token;
+    if (!token) throw new Error('Sesi pengelola tidak ditemukan.');
+    const res = await fetch('/api/admin-moderation', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ report_id: reportId, action, severity })
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json?.ok) throw new Error(json?.error || 'Gagal menjalankan tindakan moderasi.');
+    return json;
   },
 
   async deleteReport(id) {

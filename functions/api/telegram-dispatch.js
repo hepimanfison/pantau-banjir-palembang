@@ -1,17 +1,17 @@
+import { verifyAdminJwt } from '../../src/lib/adminAuth.js';
 import { classifyBmkgAlertRegion } from '../../src/lib/bmkgRegion.js';
+import { purgeOldIdentifiers, cleanupOrphanPhotos } from '../../src/lib/serverSecurity.js';
 
 /**
- * Cloudflare Pages Function: Pengirim Notifikasi Otomatis Bot Telegram (B4)
- * Endpoint: POST /api/telegram-dispatch (dilindungi header Authorization: Bearer <CRON_SECRET>)
+ * Cloudflare Pages Function: Pengirim Notifikasi Otomatis Bot Telegram (V2.37)
+ * Endpoint: POST /api/telegram-dispatch
+ * Otorisasi: Bearer <CRON_SECRET> atau JWT Admin (app_metadata.role === 'admin')
  *
- * Dapat dipanggil berkala setiap 10-15 menit melalui cron gratis (mis. cron-job.org / GitHub Actions)
- * atau Cloudflare Worker Cron.
- *
- * Aturan B4 yang diterapkan:
- * - Laporan tunggal TIDAK memicu notifikasi massal; minimal 2+ laporan aktif dalam radius 200 m & 60 menit (atau peringatan BMKG Palembang).
- * - Cooldown 2 jam per kejadian per lokasi agar tidak spam.
- * - Menggunakan Gemini Free Tier untuk menyapa nama pengguna secara personal berdasarkan data nyata,
- *   dengan fallback otomatis ke template baku jika Gemini tidak tersedia/timeout.
+ * Aturan Keamanan V2.37:
+ * - Minimal 3 pelapor BERBEDA berdasarkan reporter_hash dalam radius 200 m & 60 menit.
+ * - Notifikasi bahaya WAJIB memakai template tetap TANPA AI (tidak mengirim nama pengguna
+ *   maupun nama lokasi dari warga ke layanan AI / Gemini).
+ * - Cooldown 2 jam per kejadian per lokasi.
  */
 
 const SITE_URL = 'https://pantau-banjir-palembang.pages.dev';
@@ -59,10 +59,9 @@ async function supabaseRest(env, path, { method = 'GET', body } = {}) {
   return text ? JSON.parse(text) : null;
 }
 
-function buildReportClusters(reports) {
-  // Kelompokkan laporan aktif dalam 60 menit terakhir dan radius 200 m
+export function buildReportClusters(reports) {
   const cutoff60m = Date.now() - 60 * 60 * 1000;
-  const recent = reports.filter((r) => Date.parse(r.created_at) >= cutoff60m);
+  const recent = (reports || []).filter((r) => Date.parse(r.created_at) >= cutoff60m);
   const visited = new Set();
   const clusters = [];
 
@@ -71,14 +70,23 @@ function buildReportClusters(reports) {
     const members = recent.filter(
       (other) => haversineKm(r.latitude, r.longitude, other.latitude, other.longitude) <= 0.2
     );
-    members.forEach((m) => visited.add(m.id));
-    if (members.length >= 2) {
+
+    // Hitung jumlah pelapor BERBEDA dari reporter_hash (minimal 3 pelapor berbeda)
+    const distinctReporters = new Set(
+      members.map((m) => String(m.reporter_hash || '').trim()).filter(Boolean)
+    );
+    // ... dan berasal dari minimal 2 jaringan. Laporan Telegram memakai penanda akun (tg:...).
+    const distinctSources = new Set(
+      members.map((m) => String(m.ip_hash || '').trim()).filter(Boolean)
+    );
+    if (distinctReporters.size >= 3 && distinctSources.size >= 2) {
+      members.forEach((m) => visited.add(m.id));
       clusters.push({
-        key: `cluster-${r.latitude.toFixed(3)}-${r.longitude.toFixed(3)}`,
-        count: members.length,
+        // Grid ~1 km supaya laporan baru di kejadian yang sama tidak melewati cooldown 2 jam
+        key: `cluster-${r.latitude.toFixed(2)}-${r.longitude.toFixed(2)}`,
+        count: distinctReporters.size,
         lat: r.latitude,
         lng: r.longitude,
-        locationName: r.location_name || 'sekitar titik laporan',
         latestAt: members[0].created_at
       });
     }
@@ -86,53 +94,30 @@ function buildReportClusters(reports) {
   return clusters;
 }
 
-async function personalizeWithGemini(env, { firstName, label, eventSummary }) {
-  const apiKey = env.GEMINI_API_KEY;
-  if (!apiKey) return null;
-
-  const prompt = `Tulis pesan notifikasi Telegram yang sangat singkat (maks 4 kalimat, bahasa Indonesia natural & peduli) untuk menyapa "${firstName || 'Warga'}" terkait lokasi pantauan "${label}".
-Fakta kejadian:
-${eventSummary}
-
-Aturan ketat:
-- Sebutkan jenis data (laporan warga belum diverifikasi petugas / peringatan BMKG) dan waktunya.
-- JANGAN pernah bilang jalan "aman" atau "bisa dilewati".
-- Akhiri dengan ajakan cek peta terbaru sebelum berangkat.`;
-
-  try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 5000);
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        signal: ctrl.signal,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.25, maxOutputTokens: 220 }
-        })
-      }
-    );
-    clearTimeout(timer);
-    if (!res.ok) return null;
-    const data = await res.json();
-    return data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || null;
-  } catch {
-    return null;
-  }
-}
-
 export async function onRequestPost(context) {
   const { request, env } = context;
   const cronSecret = env?.CRON_SECRET;
   const authHeader = request.headers.get('Authorization') || '';
 
-  if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
-    return new Response(JSON.stringify({ ok: false, error: 'Unauthorized' }), {
-      status: 401,
-      headers: { 'Content-Type': 'application/json' }
-    });
+  const isCronAuthorized = Boolean(cronSecret && authHeader === `Bearer ${cronSecret}`);
+  if (!isCronAuthorized) {
+    const adminCheck = await verifyAdminJwt(request, env);
+    if (!adminCheck.ok) {
+      return new Response(JSON.stringify({ ok: false, error: adminCheck.error }), {
+        status: adminCheck.status,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }
+  }
+
+  // Retensi 7 hari & foto yatim berjalan tiap cron, walau bot belum aktif atau tidak ada pelanggan
+  let maintenance = 'ok';
+  try {
+    await purgeOldIdentifiers(env, supabaseRest);
+    await cleanupOrphanPhotos(env, supabaseRest, 25);
+  } catch (err) {
+    maintenance = 'gagal';
+    console.error('Pembersihan data gagal:', err?.message);
   }
 
   const botToken = env?.TELEGRAM_BOT_TOKEN;
@@ -147,13 +132,10 @@ export async function onRequestPost(context) {
 
   try {
     const subs =
-      (await supabaseRest(
-        env,
-        'telegram_subscriptions?is_paused=eq.false&select=*'
-      )) || [];
+      (await supabaseRest(env, 'telegram_subscriptions?is_paused=eq.false&select=*')) || [];
 
     if (!subs.length) {
-      return new Response(JSON.stringify({ ok: true, sent: 0, reason: 'no_subscribers' }), {
+      return new Response(JSON.stringify({ ok: true, sent: 0, reason: 'no_subscribers', maintenance }), {
         headers: { 'Content-Type': 'application/json' }
       });
     }
@@ -162,7 +144,7 @@ export async function onRequestPost(context) {
     const reports =
       (await supabaseRest(
         env,
-        `flood_reports?status=eq.active&created_at=gte.${encodeURIComponent(cutoff3h)}&select=id,latitude,longitude,location_name,created_at&order=created_at.desc&limit=100`
+        `flood_reports?status=eq.active&created_at=gte.${encodeURIComponent(cutoff3h)}&select=id,latitude,longitude,created_at,reporter_hash,ip_hash&order=created_at.desc&limit=100`
       )) || [];
 
     const clusters = buildReportClusters(reports);
@@ -194,13 +176,13 @@ export async function onRequestPost(context) {
           const distLabel = hit.distKm < 1 ? `${Math.round(hit.distKm * 1000)} m` : `${hit.distKm.toFixed(1)} km`;
           triggeredEvent = {
             eventKey: hit.key,
-            summary: `${hit.count} warga melaporkan genangan di ${hit.locationName}, sekitar ${distLabel} dari ${sub.label}. Laporan terakhir ${formatWib(new Date(hit.latestAt))}. Status: belum diverifikasi petugas.`,
-            fallback:
+            // Template tetap tanpa AI & tanpa memasukkan teks bebas lokasi warga
+            text:
               `🟠 Laporan genangan dekat ${sub.label}\n` +
-              `Halo ${sub.first_name || 'Warga'}, ${hit.count} warga melaporkan genangan di ${hit.locationName}, sekitar ${distLabel} dari lokasi Anda.\n` +
+              `${hit.count} pelapor berbeda melaporkan genangan sekitar ${distLabel} dari titik pantauan Anda.\n` +
               `Laporan terakhir: ${formatWib(new Date(hit.latestAt))}\n` +
-              `Status: belum diverifikasi petugas\n\n` +
-              `Cek kondisi terbaru sebelum berangkat:\n${SITE_URL}`
+              `Status: belum diverifikasi petugas. Jangan menerobos genangan dalam atau berarus.\n\n` +
+              `Cek kondisi terbaru di peta:\n${SITE_URL}`
           };
         }
       }
@@ -209,10 +191,10 @@ export async function onRequestPost(context) {
         const alert = bmkgPalembang[0];
         triggeredEvent = {
           eventKey: `bmkg-${alert.link || alert.title}`.slice(0, 80),
-          summary: `Peringatan Dini BMKG berdampak ke Kota Palembang: ${alert.title}. Sumber: BMKG (${formatWib()}).`,
-          fallback:
+          // Template tetap tanpa AI
+          text:
             `🔴 Peringatan Dini BMKG — Kota Palembang\n` +
-            `Halo ${sub.first_name || 'Warga'}, ada peringatan cuaca aktif untuk wilayah Palembang dekat ${sub.label}:\n` +
+            `Terdapat peringatan cuaca aktif untuk wilayah Palembang dekat ${sub.label}:\n` +
             `${alert.title}\n\n` +
             `Sumber: BMKG • Dicek ${formatWib()}\nCek peta terbaru:\n${SITE_URL}`
         };
@@ -220,24 +202,15 @@ export async function onRequestPost(context) {
 
       if (!triggeredEvent) continue;
 
-      // Cooldown 2 jam untuk kejadian yang sama
       const lastNotifiedMs = sub.last_notified_at ? Date.parse(sub.last_notified_at) : 0;
       if (sub.last_event_key === triggeredEvent.eventKey && nowMs - lastNotifiedMs < COOLDOWN_MS) {
         continue;
       }
 
-      const aiMsg = await personalizeWithGemini(env, {
-        firstName: sub.first_name,
-        label: sub.label,
-        eventSummary: triggeredEvent.summary
-      });
-
-      const finalText = aiMsg ? `${aiMsg}\n\nCek peta terbaru:\n${SITE_URL}` : triggeredEvent.fallback;
-
       const tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chat_id: sub.telegram_chat_id, text: finalText })
+        body: JSON.stringify({ chat_id: sub.telegram_chat_id, text: triggeredEvent.text })
       });
 
       if (tgRes.ok) {
@@ -254,7 +227,7 @@ export async function onRequestPost(context) {
     }
 
     return new Response(
-      JSON.stringify({ ok: true, sent: sentCount, checked_subs: subs.length, clusters: clusters.length }),
+      JSON.stringify({ ok: true, sent: sentCount, checked_subs: subs.length, clusters: clusters.length, maintenance }),
       { headers: { 'Content-Type': 'application/json' } }
     );
   } catch (err) {

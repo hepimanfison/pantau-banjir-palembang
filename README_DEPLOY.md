@@ -1,35 +1,42 @@
-# Pantau Banjir & Risiko Wilayah — Kota Palembang (Cloudflare Pages + Supabase)
+# Panduan Deploy & Keamanan JingokBanyu (Pantau Banjir Palembang)
 
-Proyek siap produksi menggunakan **Vite + React 18 + Tailwind CSS + Leaflet.js + Recharts + Supabase Client + Cloudflare Pages Functions**.
+## 1. Setup Database Supabase (Instalasi Baru vs Upgrade)
+- **Instalasi Baru**: Jalankan `supabase/schema.sql` di **Supabase Dashboard → SQL Editor**. Skrip ini langsung menerapkan RLS ketat, `REVOKE` pada seluruh tabel privat, `ALTER DEFAULT PRIVILEGES FOR ROLE postgres`, status `hidden`, dan bucket `report-photos` tanpa policy upload/list publik.
+- **Upgrade dari Versi Lama**: ikuti urutan ini, jangan dibalik.
+  1. Backup database, lalu jalankan `supabase/audit_live_satu_hasil.sql` (hanya membaca).
+  2. Beri role admin pada akun pengelola (langkah 2 di bawah), lalu logout dan login ulang.
+  3. Jalankan `supabase/v2_37_langkah_1_aplikasi.sql`. Isinya aman untuk situs lama yang masih berjalan.
+  4. Isi semua variabel di langkah 3, termasuk kunci Turnstile.
+  5. Deploy kode V2.37. Tes kirim laporan tanpa foto dan dengan foto.
+  6. Jalankan `supabase/v2_37_langkah_2_akses.sql`. Cek login pengelola, peta, dan Arsip.
+  7. Jalankan `supabase/v2_37_langkah_3_storage.sql`. Tes kirim foto sekali lagi.
 
-## Fitur Produksi Utama
-- **Otomatis Bebas Data Dummy:** Begitu `VITE_SUPABASE_URL` dan `VITE_SUPABASE_ANON_KEY` diisi, mode simulasi lokal otomatis dimatikan dan seluruh peta mengambil data real-time dari Supabase (`flood_reports` + `risk_layers`).
-- **Cloudflare Pages Function (`/api/bmkg`):** Proxy + Edge Cache otomatis untuk **Peringatan Dini Cuaca BMKG (CAP XML Sumsel/Palembang)** dan prakiraan cuaca kelurahan agar aman dari CORS & rate limit BMKG.
-- **Kompresi Foto Otomatis:** Foto unggahan warga otomatis dikompres di browser (maks 800px JPEG) sebelum dikirim ke Supabase Storage (`report-photos`).
+## 2. Pengaturan Akun Admin (Wajib `app_metadata`, bukan `user_metadata`)
+1. Di **Supabase → Authentication → Providers → Email**, matikan **Allow new users to sign up**.
+2. Buat akun admin di **Authentication → Users**, lalu tetapkan role admin melalui SQL Editor:
+   ```sql
+   UPDATE auth.users
+   SET raw_app_meta_data = COALESCE(raw_app_meta_data, '{}'::jsonb) || '{"role": "admin"}'::jsonb
+   WHERE email = 'EMAIL_ADMIN_ANDA';
+   ```
+3. Logout dan login ulang di Dashboard Pengelola agar JWT baru memuat `app_metadata.role = "admin"`. Lihat `supabase/ADMIN_RECOVERY_GUIDE.md` jika perlu pemulihan akses.
 
-## Langkah Deploy (10 Menit)
+## 3. Environment Variables & Secrets di Cloudflare Pages
+| Nama Variabel | Wajib | Keterangan |
+| :--- | :--- | :--- |
+| `VITE_SUPABASE_URL` | Ya | URL proyek Supabase (publik) |
+| `VITE_SUPABASE_ANON_KEY` | Ya | Kunci `sb_publishable_...` (publik; JANGAN pakai `service_role`) |
+| `VITE_TURNSTILE_SITE_KEY` | Ya (Prod) | Site Key Cloudflare Turnstile. **Build gagal jika kosong** |
+| `SUPABASE_SERVICE_ROLE_KEY` | Ya | Secret server (`sb_secret_...`) hanya untuk Cloudflare Pages Functions |
+| `TURNSTILE_SECRET_KEY` | Ya (Prod) | Secret Cloudflare Turnstile — produksi **wajib gagal (503)** jika kosong |
+| `REPORT_HASH_SECRET` | Ya | Kunci rahasia HMAC-SHA256 untuk hash perangkat & hash IP (retensi maks 7 hari) |
+| `CRON_SECRET` | Ya | Bearer token untuk cron `/api/bmkg` (POST) dan `/api/telegram-dispatch` |
+| `TELEGRAM_BOT_TOKEN` | Opsional | Token bot Telegram dari `@BotFather` |
+| `TELEGRAM_WEBHOOK_SECRET` | Ya jika Bot aktif | Header `X-Telegram-Bot-Api-Secret-Token` — webhook menolak semua request jika kosong |
+| `GEMINI_API_KEY` | Opsional | Ringkasan obrolan bot. Tanpa ini bot memakai template tetap |
+| `GOOGLE_MAPS_API_KEY` | Opsional | Untuk pencarian alamat `/api/places` (FieldMask Essentials + rate limit 60 req/menit) |
 
-### 1. Setup Supabase
-1. Buat proyek gratis di [supabase.com](https://supabase.com).
-2. Buka **SQL Editor**, salin dan jalankan seluruh isi file `supabase/schema.sql`.
-3. Buka **Authentication → Users → Add User** untuk membuat email & password admin/petugas.
-4. Salin **Project URL** dan **anon public key** dari **Settings → API**.
-
-### 2. Push ke GitHub & Deploy ke Cloudflare Pages
-1. Ekstrak arsip ini lalu unggah ke repository GitHub Anda.
-2. Buka [Cloudflare Dashboard](https://dash.cloudflare.com) → **Workers & Pages → Create → Pages → Connect to Git**.
-3. Pilih repository Anda dan gunakan pengaturan build berikut:
-   - **Framework preset:** `Vite`
-   - **Build command:** `npm run build`
-   - **Build output directory:** `dist`
-4. Di bagian **Environment variables (Production & Preview)**, tambahkan:
-   - `VITE_SUPABASE_URL` = Project URL Supabase Anda
-   - `VITE_SUPABASE_ANON_KEY` = Anon Key Supabase Anda
-5. Klik **Save and Deploy**. Folder `functions/api/bmkg.js` akan otomatis aktif sebagai endpoint `/api/bmkg`.
-
-### Alternatif Deploy Cepat via Terminal (Wrangler)
-```bash
-npm install
-npm run build
-npx wrangler pages deploy dist --project-name pantau-banjir-palembang
-```
+## 4. Ringkasan Privasi & Moderasi
+- **Hash IP & Perangkat**: Dihash satu arah dengan HMAC-SHA256 untuk rate limit di database (`rate_limit_events`) serta validasi surut (minimal 2 token & 2 IP berbeda) dan otomatis dibersihkan setelah **7 hari** oleh cron GitHub Actions (`telegram-dispatch.yml`, tiap 15 menit). Jika workflow itu mati, pembersihan dan sinkronisasi BMKG ikut berhenti.
+- **Foto Laporan**: Diunggah lewat `/api/upload-photo` (cek magic bytes, batas 5 MB, hapus EXIF/GPS biner), tautannya baru dipublikasikan setelah ditinjau pengelola.
+- **Notifikasi Bahaya Telegram**: Menggunakan template tetap tanpa AI (minimal 3 pelapor berbeda dari 2 sumber). Obrolan bot memakai Gemini: teks pertanyaan ikut dikirim, nama dan lokasi tidak.

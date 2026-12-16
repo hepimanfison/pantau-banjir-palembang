@@ -1,14 +1,20 @@
 /**
- * Cloudflare Pages Function: Gerbang Aman Laporan, Suara & Moderasi Warga (Bagian 7)
+ * Cloudflare Pages Function: Gerbang Aman Laporan, Suara & Moderasi Warga (V2.37)
  * Endpoint: POST /api/reports
  *
- * Aksi yang didukung:
- * - action: 'create' -> Validasi server, rate limit (maks 5/perangkat/jam), HMAC-SHA256 reporter_hash, Turnstile opsional
- * - action: 'vote'   -> Upsert 1 perangkat 1 suara di flood_report_votes, hitung ulang total, perpanjang expires_at (+2 jam) atau flip surut (>=2)
- * - action: 'flag'   -> Catat laporan konten bermasalah di report_flags
- *
- * Kompatibel dengan kunci Supabase baru (sb_secret_...) maupun legacy service_role JWT.
+ * Perlindungan:
+ * - Turnstile WAJIB pada create, vote, dan flag (gagal 503 di produksi jika TURNSTILE_SECRET_KEY kosong)
+ * - Rate limit persisten di database (rate_limit_events) per token & per HMAC IP (batas IP lebih longgar untuk CGNAT)
+ * - Vote menolak laporan kedaluwarsa atau status != 'active' (HTTP 409) & total umur laporan maksimal 12 jam
+ * - Status 'receded' membutuhkan minimal 2 token berbeda DAN 2 IP berbeda
+ * - Foto hanya diterima melalui photo_file_name sah dari /api/upload-photo yang terverifikasi ada & belum dipakai
  */
+
+import {
+  hmacSha256Hex,
+  verifyTurnstileStrict,
+  checkAndRecordDbRateLimit
+} from '../../src/lib/serverSecurity.js';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -18,22 +24,9 @@ const CORS_HEADERS = {
 };
 
 const PUBLIC_REPORT_COLUMNS = [
-  'id',
-  'created_at',
-  'expires_at',
-  'location_name',
-  'latitude',
-  'longitude',
-  'severity',
-  'water_depth_cm',
-  'depth_category',
-  'description',
-  'photo_url',
-  'status',
-  'is_verified',
-  'still_flooded_count',
-  'receded_count',
-  'in_risk_zone'
+  'id', 'created_at', 'expires_at', 'location_name', 'latitude', 'longitude',
+  'severity', 'water_depth_cm', 'depth_category', 'description', 'photo_url',
+  'status', 'is_verified', 'still_flooded_count', 'receded_count', 'in_risk_zone'
 ].join(',');
 
 const DEPTH_MAP = {
@@ -44,23 +37,11 @@ const DEPTH_MAP = {
   tidak_tahu: { depthCm: 0, severity: 'medium' }
 };
 
+const MAX_REPORT_LIFETIME_MS = 12 * 60 * 60 * 1000; // Maksimal 12 jam sejak created_at
+const SAFE_PHOTO_FILENAME_RE = /^flood_\d+_[a-f0-9]{16}\.(jpg|png|webp)$/;
+
 function jsonResponse(payload, status = 200) {
   return new Response(JSON.stringify(payload), { status, headers: CORS_HEADERS });
-}
-
-async function hmacSha256Hex(secret, value) {
-  const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    'raw',
-    enc.encode(secret),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign']
-  );
-  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(value));
-  return Array.from(new Uint8Array(sig))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
 }
 
 async function supabaseAdminRest(env, path, { method = 'GET', body, prefer } = {}) {
@@ -90,22 +71,6 @@ async function supabaseAdminRest(env, path, { method = 'GET', body, prefer } = {
   return text ? JSON.parse(text) : null;
 }
 
-async function verifyTurnstileIfConfigured(env, token, remoteIp) {
-  if (!env.TURNSTILE_SECRET_KEY) return true;
-  if (!token) return false;
-  const form = new URLSearchParams();
-  form.append('secret', env.TURNSTILE_SECRET_KEY);
-  form.append('response', token);
-  if (remoteIp) form.append('remoteip', remoteIp);
-  const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
-    method: 'POST',
-    body: form
-  });
-  if (!res.ok) return false;
-  const data = await res.json();
-  return Boolean(data?.success);
-}
-
 export async function onRequest(context) {
   const { request, env } = context;
 
@@ -124,22 +89,56 @@ export async function onRequest(context) {
   }
 
   const action = body?.action;
+  if (!['create', 'vote', 'flag'].includes(action)) {
+    return jsonResponse({ ok: false, error: 'Aksi tidak dikenali.' }, 400);
+  }
+
   const rawDeviceToken = String(body?.device_token || '').trim();
   if (!rawDeviceToken || rawDeviceToken.length < 8 || rawDeviceToken.length > 128) {
     return jsonResponse({ ok: false, error: 'Token perangkat tidak valid' }, 400);
   }
 
+  const remoteIp = request.headers.get('CF-Connecting-IP') || '';
+
+  // 1. Turnstile WAJIB (fail-closed). Pengecualian: laporan berfoto membawa tiket sekali pakai
+  //    dari /api/upload-photo, karena token Turnstile-nya sudah terpakai saat unggah.
+  const reportTicket = String(body?.report_ticket || '').trim();
+  const usesTicket = action === 'create' && reportTicket !== '';
+  if (usesTicket) {
+    if (!/^[a-f0-9]{64}$/.test(reportTicket) || !String(body?.photo_file_name || '').trim()) {
+      return jsonResponse({ ok: false, error: 'Tiket unggahan tidak valid.' }, 400);
+    }
+  } else {
+    const tsCheck = await verifyTurnstileStrict(env, body.turnstile_token, remoteIp);
+    if (!tsCheck.ok) {
+      return jsonResponse({ ok: false, error: tsCheck.error }, tsCheck.status);
+    }
+  }
+
   const hashSecret = env.REPORT_HASH_SECRET || env.SUPABASE_SERVICE_ROLE_KEY || 'fallback-salt';
-  const actorHash = await hmacSha256Hex(hashSecret, rawDeviceToken);
+  const actorHash = await hmacSha256Hex(hashSecret, `tok:${rawDeviceToken}`);
+  const ipHash = remoteIp ? await hmacSha256Hex(hashSecret, `ip:${remoteIp}`) : null;
 
   try {
-    if (action === 'create') {
-      const remoteIp = request.headers.get('CF-Connecting-IP') || '';
-      const turnstileOk = await verifyTurnstileIfConfigured(env, body.turnstile_token, remoteIp);
-      if (!turnstileOk) {
-        return jsonResponse({ ok: false, error: 'Verifikasi anti-bot gagal. Silakan coba lagi.' }, 403);
-      }
+    // 2. Rate limit persisten di database (per token & per HMAC IP; batas IP lebih longgar untuk CGNAT)
+    const rateConfig =
+      action === 'create'
+        ? { maxPerToken: 5, maxPerIp: 15, windowMinutes: 60 }
+        : action === 'vote'
+          ? { maxPerToken: 20, maxPerIp: 60, windowMinutes: 60 }
+          : { maxPerToken: 10, maxPerIp: 30, windowMinutes: 60 };
 
+    const rl = await checkAndRecordDbRateLimit(env, supabaseAdminRest, {
+      action,
+      tokenHash: actorHash,
+      ipHash,
+      ...rateConfig
+    });
+    if (!rl.ok) {
+      return jsonResponse({ ok: false, error: rl.error }, rl.status);
+    }
+
+    if (action === 'create') {
       const lat = Number(body.latitude);
       const lng = Number(body.longitude);
       if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -3.2 || lat > -2.8 || lng < 104.5 || lng > 105.0) {
@@ -157,26 +156,44 @@ export async function onRequest(context) {
         return jsonResponse({ ok: false, error: 'Pilihan perkiraan kedalaman tidak valid.' }, 400);
       }
 
-      const description = String(body.description || '').trim().slice(0, 500);
-      const photoUrl = String(body.photo_url || '').trim().slice(0, 500);
-      const inRiskZone = Boolean(body.in_risk_zone);
-
-      // Rate limit: maksimal 5 laporan per perangkat dalam 1 jam terakhir
-      const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-      const recentByActor =
-        (await supabaseAdminRest(
-          env,
-          `flood_reports?reporter_hash=eq.${encodeURIComponent(actorHash)}&created_at=gte.${encodeURIComponent(oneHourAgo)}&select=id`
-        )) || [];
-
-      if (recentByActor.length >= 5) {
+      // Tolak URL foto bebas dari klien; wajib nama file sah dari /api/upload-photo
+      if (body.photo_url && String(body.photo_url).trim() !== '') {
         return jsonResponse(
-          { ok: false, error: 'Batas pengiriman tercapai (maksimal 5 laporan per perangkat per jam). Coba lagi nanti.' },
-          429
+          { ok: false, error: 'URL foto langsung tidak diizinkan. Unggah foto melalui /api/upload-photo.' },
+          400
         );
       }
 
+      const photoFileName = String(body.photo_file_name || '').trim();
+      if (photoFileName) {
+        if (!usesTicket) {
+          return jsonResponse({ ok: false, error: 'Tiket unggahan foto tidak ditemukan. Unggah ulang foto.' }, 400);
+        }
+        if (!SAFE_PHOTO_FILENAME_RE.test(photoFileName)) {
+          return jsonResponse({ ok: false, error: 'Nama file foto tidak valid.' }, 400);
+        }
+        // Hanguskan tiket dalam satu UPDATE atomik: permintaan kedua tidak akan menemukan baris
+        const ticketHash = await hmacSha256Hex(hashSecret, `ticket:${reportTicket}`);
+        const consumed =
+          (await supabaseAdminRest(
+            env,
+            `uploaded_photos?file_name=eq.${encodeURIComponent(photoFileName)}` +
+              `&ticket_hash=eq.${ticketHash}&actor_hash=eq.${actorHash}&used_by_report_id=is.null` +
+              `&ticket_expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=file_name`,
+            { method: 'PATCH', prefer: 'return=representation', body: { ticket_hash: null } }
+          )) || [];
+        if (consumed.length !== 1) {
+          return jsonResponse(
+            { ok: false, error: 'Tiket unggahan sudah dipakai atau kedaluwarsa. Verifikasi ulang lalu kirim lagi.' },
+            409
+          );
+        }
+      }
+
+      const description = String(body.description || '').trim().slice(0, 500);
+      const inRiskZone = Boolean(body.in_risk_zone);
       const expiresAt = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString();
+
       const record = {
         location_name: locationName,
         latitude: Number(lat.toFixed(6)),
@@ -185,14 +202,16 @@ export async function onRequest(context) {
         water_depth_cm: depthMeta.depthCm,
         depth_category: depthCategory,
         description,
-        photo_url: photoUrl,
+        // Foto baru dipublikasikan oleh /api/admin-moderation setelah ditinjau pengelola
+        photo_url: '',
         status: 'active',
         is_verified: false,
         still_flooded_count: 1,
         receded_count: 0,
         in_risk_zone: inRiskZone,
         expires_at: expiresAt,
-        reporter_hash: actorHash
+        reporter_hash: actorHash,
+        ip_hash: ipHash
       };
 
       const inserted = await supabaseAdminRest(
@@ -205,7 +224,19 @@ export async function onRequest(context) {
         }
       );
 
-      return jsonResponse({ ok: true, data: inserted?.[0] || null }, 201);
+      const createdReport = inserted?.[0] || null;
+      if (photoFileName && createdReport?.id) {
+        await supabaseAdminRest(
+          env,
+          `uploaded_photos?file_name=eq.${encodeURIComponent(photoFileName)}`,
+          {
+            method: 'PATCH',
+            body: { used_by_report_id: createdReport.id }
+          }
+        );
+      }
+
+      return jsonResponse({ ok: true, data: createdReport, photoPendingReview: Boolean(photoFileName) }, 201);
     }
 
     if (action === 'vote') {
@@ -215,7 +246,6 @@ export async function onRequest(context) {
         return jsonResponse({ ok: false, error: 'Parameter suara tidak valid.' }, 400);
       }
 
-      // Ambil laporan saat ini
       const existingRows = await supabaseAdminRest(
         env,
         `flood_reports?id=eq.${encodeURIComponent(reportId)}&select=${PUBLIC_REPORT_COLUMNS}`
@@ -225,7 +255,16 @@ export async function onRequest(context) {
         return jsonResponse({ ok: false, error: 'Laporan tidak ditemukan.' }, 404);
       }
 
-      // Upsert suara unik per perangkat di flood_report_votes (boleh ubah suara)
+      // Tolak vote jika laporan bukan 'active' atau sudah kedaluwarsa (HTTP 409)
+      const nowMs = Date.now();
+      const currentExpMs = report.expires_at ? Date.parse(report.expires_at) : 0;
+      if (report.status !== 'active' || !Number.isFinite(currentExpMs) || currentExpMs <= nowMs) {
+        return jsonResponse(
+          { ok: false, error: 'Laporan ini sudah surut, disembunyikan, atau kedaluwarsa sehingga tidak dapat divote lagi.' },
+          409
+        );
+      }
+
       await supabaseAdminRest(
         env,
         'flood_report_votes?on_conflict=report_id,actor_hash',
@@ -235,26 +274,29 @@ export async function onRequest(context) {
           body: {
             report_id: reportId,
             actor_hash: actorHash,
+            ip_hash: ipHash,
             vote,
-            updated_at: new Date().toISOString()
+            updated_at: new Date(nowMs).toISOString()
           }
         }
       );
 
-      // Hitung ulang total suara dari tabel flood_report_votes
       const allVotes =
         (await supabaseAdminRest(
           env,
-          `flood_report_votes?report_id=eq.${encodeURIComponent(reportId)}&select=vote`
+          `flood_report_votes?report_id=eq.${encodeURIComponent(reportId)}&select=actor_hash,ip_hash,vote`
         )) || [];
 
-      const stillVotes = allVotes.filter((v) => v.vote === 'still').length;
-      const recededVotes = allVotes.filter((v) => v.vote === 'receded').length;
+      const stillVotes = allVotes.filter((v) => v.vote === 'still');
+      const recededVotes = allVotes.filter((v) => v.vote === 'receded');
 
-      // Pelapor awal dihitung sebagai 1 suara 'still' dasar
-      const nextStill = Math.max(1, 1 + stillVotes);
-      const nextReceded = recededVotes;
-      const shouldRecede = nextReceded >= 2;
+      // Status 'receded' membutuhkan minimal 2 token berbeda DAN 2 IP berbeda
+      const distinctRecededTokens = new Set(recededVotes.map((v) => v.actor_hash).filter(Boolean));
+      const distinctRecededIps = new Set(recededVotes.map((v) => v.ip_hash).filter(Boolean));
+      const shouldRecede = distinctRecededTokens.size >= 2 && distinctRecededIps.size >= 2;
+
+      const nextStill = Math.max(1, 1 + stillVotes.length);
+      const nextReceded = recededVotes.length;
       const nextStatus = shouldRecede ? 'receded' : 'active';
 
       const patch = {
@@ -262,10 +304,13 @@ export async function onRequest(context) {
         receded_count: nextReceded,
         status: nextStatus
       };
-      if (vote === 'still') {
-        const candidateExp = Date.now() + 2 * 60 * 60 * 1000;
-        const currentExp = report.expires_at ? Date.parse(report.expires_at) : 0;
-        patch.expires_at = new Date(Math.max(candidateExp, currentExp)).toISOString();
+
+      // Perpanjang masa berlaku maks 12 jam total sejak created_at (tidak boleh hidup selamanya)
+      if (vote === 'still' && nextStatus === 'active') {
+        const createdMs = Date.parse(report.created_at) || nowMs;
+        const maxExpMs = createdMs + MAX_REPORT_LIFETIME_MS;
+        const candidateExp = Math.min(Math.max(nowMs + 2 * 60 * 60 * 1000, currentExpMs), maxExpMs);
+        patch.expires_at = new Date(candidateExp).toISOString();
       }
 
       const updated = await supabaseAdminRest(
@@ -281,7 +326,7 @@ export async function onRequest(context) {
       return jsonResponse({
         ok: true,
         data: updated?.[0] || { ...report, ...patch },
-        autoReceded: shouldRecede && report.status !== 'receded'
+        autoReceded: shouldRecede
       });
     }
 

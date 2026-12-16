@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useState } from 'react';
+import TurnstileWidget from './TurnstileWidget';
 import {
   X,
   BadgeCheck,
@@ -20,6 +21,8 @@ import {
 
 export default function ReportDetailCard({ report, allReports = [], currentRainMm, userVote, onClose, onVote, onFlag }) {
   if (!report) return null;
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [tsResetKey, setTsResetKey] = useState(0);
   const meta = getSeverityMeta(report.severity, report.status);
   const trust = getReportTrustLabel(report, allReports);
   const passability = getVehiclePassability(report.water_depth_cm, report.status);
@@ -38,7 +41,7 @@ export default function ReportDetailCard({ report, allReports = [], currentRainM
   return (
     <section className="fixed bottom-16 left-2 right-2 sm:left-auto sm:bottom-20 sm:right-3 z-30 sm:w-[360px] max-h-[70vh] sm:max-h-[calc(100vh-120px)] bg-white/98 backdrop-blur-md border border-slate-200 shadow-2xl rounded-2xl overflow-hidden flex flex-col">
       <div className="relative h-36 sm:h-40 bg-gradient-to-br from-slate-700 to-slate-900 shrink-0">
-        {report.photo_url ? (
+        {report.photo_url && report.is_verified ? (
           <img src={report.photo_url} alt={report.location_name} className="w-full h-full object-cover" />
         ) : (
           <div className="w-full h-full flex items-center justify-center text-slate-400 text-xs">
@@ -136,10 +139,11 @@ export default function ReportDetailCard({ report, allReports = [], currentRainM
               {userVote ? (userVote === 'still' ? 'Pilihan Anda: Masih Banjir (klik untuk ubah)' : 'Pilihan Anda: Sudah Surut (klik untuk ubah)') : '1 suara / perangkat'}
             </span>
           </div>
+          <TurnstileWidget resetKey={tsResetKey} onToken={setTurnstileToken} />
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-                            onClick={() => onVote('still')}
+                            onClick={async () => { await onVote('still', turnstileToken); setTsResetKey((k) => k + 1); }}
               className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold transition disabled:opacity-50"
             >
               <Droplets className="w-4 h-4" />
@@ -148,7 +152,7 @@ export default function ReportDetailCard({ report, allReports = [], currentRainM
             </button>
             <button
               type="button"
-                            onClick={() => onVote('receded')}
+                            onClick={async () => { await onVote('receded', turnstileToken); setTsResetKey((k) => k + 1); }}
               className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold transition disabled:opacity-50"
             >
               <Sun className="w-4 h-4" />
@@ -163,7 +167,7 @@ export default function ReportDetailCard({ report, allReports = [], currentRainM
             {onFlag && (
               <button
                 type="button"
-                onClick={() => onFlag(report)}
+                onClick={async () => { await onFlag(report, turnstileToken); setTsResetKey((k) => k + 1); }}
                 className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 hover:text-red-600 shrink-0 transition"
                 title="Laporkan foto sensitif, spam, atau laporan keliru ke pengelola"
               >

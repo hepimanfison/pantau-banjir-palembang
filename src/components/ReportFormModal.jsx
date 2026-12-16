@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Megaphone, LocateFixed, MapPin, AlertTriangle, Send, ShieldAlert } from 'lucide-react';
 import { checkPointInRiskZones } from '../lib/geo';
 import { compressImageFile } from '../lib/imageCompress';
+import TurnstileWidget from './TurnstileWidget';
 
 const DEPTH_CHOICES = [
   { id: 'mata_kaki', label: 'Semata kaki', approx: 'sekitar 10 cm', depthCm: 10, severity: 'low', barH: 'h-2' },
@@ -19,6 +20,8 @@ export default function ReportFormModal({
   isOpen,
   pickedCoords,
   riskLayers,
+  isOnline = true,
+  requireVerification = false,
   onClose,
   onStartPickOnMap,
   onSubmitReport,
@@ -32,6 +35,8 @@ export default function ReportFormModal({
   const [photoPreview, setPhotoPreview] = useState('');
   const [photoBlob, setPhotoBlob] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [tsResetKey, setTsResetKey] = useState(0);
   const [submitError, setSubmitError] = useState('');
 
   useEffect(() => {
@@ -49,6 +54,8 @@ export default function ReportFormModal({
   const hasCoords = lat !== '' && lng !== '' && !Number.isNaN(numLat) && !Number.isNaN(numLng);
   const coordsOutOfBounds = hasCoords && !isInPalembangBounds(numLat, numLng);
   const inRiskZone = hasCoords && !coordsOutOfBounds && checkPointInRiskZones(numLat, numLng, riskLayers);
+  // Saat offline laporan masuk antrean, verifikasi dilakukan ketika dikirim
+  const needsToken = requireVerification && isOnline;
   const selectedDepth = DEPTH_CHOICES.find((d) => d.id === depthCategory) || null;
 
   const handleUseGPS = () => {
@@ -102,6 +109,11 @@ export default function ReportFormModal({
       return;
     }
 
+    if (needsToken && !turnstileToken) {
+      setSubmitError('Selesaikan verifikasi anti-bot terlebih dahulu.');
+      return;
+    }
+
     setSubmitting(true);
     try {
       const finalDesc = description.trim()
@@ -117,6 +129,7 @@ export default function ReportFormModal({
         water_depth_cm: selectedDepth.depthCm,
         description: finalDesc,
         photoBlob,
+        turnstileToken,
         photoDataUrl: photoPreview
       });
       setLat('');
@@ -132,6 +145,9 @@ export default function ReportFormModal({
       // Pertahankan isi form jika pengiriman gagal agar pengguna bisa mencoba lagi
       setSubmitError(err?.message || 'Gagal mengirim laporan. Data formulir tetap tersimpan, silakan coba lagi.');
     } finally {
+      // Token sekali pakai: minta yang baru, baik berhasil maupun gagal
+      setTurnstileToken('');
+      setTsResetKey((k) => k + 1);
       setSubmitting(false);
     }
   };
@@ -276,7 +292,7 @@ export default function ReportFormModal({
             </label>
             <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2 flex items-start gap-1.5">
               <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-              <span>Utamakan keselamatan. Jangan mendekati air untuk mengambil foto. Hindari memotret wajah atau pelat nomor.</span>
+              <span>Utamakan keselamatan. Jangan mendekati air untuk mengambil foto. Hindari memotret wajah atau pelat nomor. Foto tampil setelah ditinjau pengelola.</span>
             </p>
             <input
               id="report-photo"
@@ -300,6 +316,8 @@ export default function ReportFormModal({
             )}
           </div>
 
+          {needsToken && <TurnstileWidget resetKey={tsResetKey} onToken={setTurnstileToken} />}
+
           {submitError && (
             <div className="px-3 py-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
               {submitError}
@@ -316,7 +334,7 @@ export default function ReportFormModal({
             </button>
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || (needsToken && !turnstileToken)}
               className="px-5 py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1.5 disabled:opacity-60 min-h-[44px]"
             >
               <Send className="w-3.5 h-3.5" />

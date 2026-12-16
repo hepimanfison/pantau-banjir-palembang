@@ -46,15 +46,21 @@ function formatWib(date = new Date()) {
 
 
 const DEPTH_MAP = {
-  semata_kaki: { depthCm: 10, severity: 'low', label: 'Semata kaki (~10 cm)' },
-  sebetis: { depthCm: 30, severity: 'medium', label: 'Sebetis (~30 cm)' },
-  selutut: { depthCm: 50, severity: 'medium', label: 'Selutut (~50 cm)' },
-  sepaha_lebih: { depthCm: 70, severity: 'high', label: 'Sepaha atau lebih (~70 cm+)' },
-  tidak_tahu: { depthCm: 25, severity: 'medium', label: 'Tidak tahu kedalaman' }
+  mata_kaki: { depthCm: 10, severity: 'low', label: 'Semata kaki (~10 cm)' },
+  betis: { depthCm: 30, severity: 'medium', label: 'Sebetis (~30 cm)' },
+  lutut: { depthCm: 50, severity: 'medium', label: 'Selutut (~50 cm)' },
+  paha_lebih: { depthCm: 75, severity: 'high', label: 'Sepaha atau lebih (~75 cm+)' },
+  tidak_tahu: { depthCm: 0, severity: 'medium', label: 'Tidak tahu kedalaman' }
+};
+const LEGACY_DEPTH_ALIAS = {
+  semata_kaki: 'mata_kaki',
+  sebetis: 'betis',
+  selutut: 'lutut',
+  sepaha_lebih: 'paha_lebih'
 };
 
 async function computeReporterHash(env, chatId) {
-  const salt = env.REPORTER_HASH_SALT || env.SUPABASE_SERVICE_ROLE_KEY || 'palembang-tg-salt';
+  const salt = env.REPORT_HASH_SECRET || env.REPORTER_HASH_SALT || env.SUPABASE_SERVICE_ROLE_KEY || 'palembang-tg-salt';
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey(
     'raw',
@@ -125,16 +131,16 @@ async function supabaseRest(env, path, { method = 'GET', body, prefer } = {}) {
   return text ? JSON.parse(text) : null;
 }
 
-async function generateGeminiSummary(env, { firstName, label, radiusKm, nearbyReports, bmkgAlerts, userQuestion }) {
+// Nama pengguna, label lokasi, dan nama lokasi dari warga TIDAK dikirim ke Gemini.
+async function generateGeminiSummary(env, { radiusKm, nearbyReports, bmkgAlerts, userQuestion }) {
   const apiKey = env.GEMINI_API_KEY;
   if (!apiKey) return null;
 
-  const name = firstName || 'Warga Palembang';
   const reportsFact =
     nearbyReports.length > 0
       ? nearbyReports
           .slice(0, 5)
-          .map((r) => `- ${r.location_name || 'Lokasi warga'} (${r.distKm.toFixed(1)} km, kedalaman ~${r.water_depth_cm || '?'} cm)`)
+          .map((r) => `- Laporan genangan ${r.distKm.toFixed(1)} km dari titik pantauan, kedalaman ${r.water_depth_cm ? `~${r.water_depth_cm} cm` : 'belum diketahui'}`)
           .join('\n')
       : 'Belum ada laporan genangan aktif dalam radius pantauan (bukan jaminan jalan bebas genangan).';
 
@@ -144,9 +150,9 @@ async function generateGeminiSummary(env, { firstName, label, radiusKm, nearbyRe
       : 'Tidak ada peringatan dini BMKG aktif untuk Palembang saat dicek.';
 
   const prompt = `Kamu adalah asisten bot Telegram untuk proyek warga independen "JingokBanyu — Pantau Banjir Palembang" (BUKAN kanal resmi Pemkot/BPBD/BMKG).
-Sapa pengguna dengan ramah memakai nama "${name}".
+Jangan menulis sapaan atau nama orang; sapaan ditambahkan terpisah.
 Tulis rangkuman singkat (maksimal 5 kalimat, bahasa Indonesia santai & jelas, tanpa markdown rumit) berdasarkan DATA NYATA berikut saja:
-- Lokasi pantauan: ${label} (radius ${radiusKm} km)
+- Radius pantauan: ${radiusKm} km
 - Waktu cek: ${formatWib()}
 - Laporan warga sekitar:
 ${reportsFact}
@@ -238,11 +244,15 @@ export async function onRequestPost(context) {
     });
   }
 
-  if (expectedSecret) {
-    const incomingSecret = request.headers.get('X-Telegram-Bot-Api-Secret-Token');
-    if (incomingSecret !== expectedSecret) {
-      return new Response('Unauthorized', { status: 401 });
-    }
+  if (!expectedSecret) {
+    return new Response(
+      JSON.stringify({ ok: false, error: 'TELEGRAM_WEBHOOK_SECRET belum dipasang di server' }),
+      { status: 503, headers: { 'Content-Type': 'application/json' } }
+    );
+  }
+  const incomingSecret = request.headers.get('X-Telegram-Bot-Api-Secret-Token');
+  if (incomingSecret !== expectedSecret) {
+    return new Response('Unauthorized', { status: 401 });
   }
 
   let update;
@@ -380,7 +390,8 @@ export async function onRequestPost(context) {
             receded_count: 0,
             in_risk_zone: false,
             expires_at: expiresAt,
-            reporter_hash: reporterHash
+            reporter_hash: reporterHash,
+            ip_hash: `tg:${reporterHash}`
           }
         });
 
@@ -451,10 +462,10 @@ export async function onRequestPost(context) {
           text: `📍 Lokasi genangan diterima!\n\nLangkah 2/2: Pilih perkiraan tinggi air di lokasi tersebut:`,
           reply_markup: {
             inline_keyboard: [
-              [{ text: '🟡 Semata kaki (~10 cm)', callback_data: 'lapor_semata_kaki' }],
-              [{ text: '🟠 Sebetis (~30 cm)', callback_data: 'lapor_sebetis' }],
-              [{ text: '🟠 Selutut (~50 cm)', callback_data: 'lapor_selutut' }],
-              [{ text: '🔴 Sepaha atau lebih (~70 cm+)', callback_data: 'lapor_sepaha_lebih' }],
+              [{ text: '🟡 Semata kaki (~10 cm)', callback_data: 'lapor_mata_kaki' }],
+              [{ text: '🟠 Sebetis (~30 cm)', callback_data: 'lapor_betis' }],
+              [{ text: '🟠 Selutut (~50 cm)', callback_data: 'lapor_lutut' }],
+              [{ text: '🔴 Sepaha atau lebih (~70 cm+)', callback_data: 'lapor_paha_lebih' }],
               [{ text: '⚪ Tidak tahu kedalaman', callback_data: 'lapor_tidak_tahu' }],
               [{ text: '❌ Batal', callback_data: 'lapor_batal' }]
             ]
@@ -520,8 +531,6 @@ export async function onRequestPost(context) {
           .filter((r) => r.distKm <= parsed.radius);
 
         const aiSummary = await generateGeminiSummary(env, {
-          firstName,
-          label: parsed.label,
           radiusKm: parsed.radius,
           nearbyReports,
           bmkgAlerts
@@ -533,7 +542,7 @@ export async function onRequestPost(context) {
 
         const howItWorks =
           `\n\n📌 Cara kerja bot ini:\n` +
-          `• Otomatis mengirim pesan jika ada ≥ 2 laporan genangan warga dalam radius ${parsed.radius} km atau peringatan dini BMKG untuk Palembang.\n` +
+          `• Otomatis mengirim pesan jika minimal 3 warga berbeda melaporkan genangan dalam radius ${parsed.radius} km atau peringatan dini BMKG untuk Palembang.\n` +
           `• Anti-spam: maks 1 pesan per kejadian tiap 2 jam.\n` +
           `• Kamu juga bisa langsung chat/tanya kondisi banjir kapan saja.\n\n` +
           `⚙️ Perintah cepat:\n` +
@@ -717,8 +726,6 @@ export async function onRequestPost(context) {
       .filter((r) => r.distKm <= primarySub.radius_km);
 
     const aiSummary = await generateGeminiSummary(env, {
-      firstName,
-      label: primarySub.label,
       radiusKm: primarySub.radius_km,
       nearbyReports,
       bmkgAlerts,
@@ -733,7 +740,7 @@ export async function onRequestPost(context) {
 
     await sendTelegram(botToken, 'sendMessage', {
       chat_id: chatId,
-      text: aiSummary ? `${aiSummary}\n\nPeta terbaru: ${SITE_URL}` : fallbackReply
+      text: aiSummary ? `Halo ${firstName}!\n\n${aiSummary}\n\nPeta terbaru: ${SITE_URL}` : fallbackReply
     });
 
     return new Response('OK');
