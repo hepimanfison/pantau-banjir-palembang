@@ -124,7 +124,7 @@ export default function ReportDetailCard({ report, allReports = [], currentRainM
             rel="noopener noreferrer"
             className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition"
           >
-            <MessageCircle, Flag className="w-3.5 h-3.5" />
+            <MessageCircle className="w-3.5 h-3.5" />
             <span>Share WA</span>
           </a>
         </div>
