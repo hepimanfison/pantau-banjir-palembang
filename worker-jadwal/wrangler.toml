@@ -1,0 +1,19 @@
+# Worker penjadwal JingokBanyu: sinkronisasi BMKG + notifikasi Telegram tiap 15 menit.
+# Menggantikan jadwal GitHub Actions yang kenyataannya sering telat sampai sekitar 1 jam.
+name = "jingokbanyu-jadwal"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+# Worker ini tidak punya alamat publik; hanya dipanggil oleh jadwal di bawah.
+workers_dev = false
+preview_urls = false
+
+# Menit 7, 22, 37, 52 (bukan tepat :00) supaya tidak bersamaan dengan jam sibuk BMKG.
+[triggers]
+crons = ["7,22,37,52 * * * *"]
+
+[observability]
+enabled = true
+
+# Secret CRON_SECRET diisi lewat dashboard Cloudflare, nilainya harus SAMA dengan
+# CRON_SECRET di proyek Pages. Jangan ditulis di file ini.

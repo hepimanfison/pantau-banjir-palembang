@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "npm run lint && vite build",
     "preview": "vite preview",
-    "lint": "eslint src functions tests --ext .js,.jsx,.mjs",
+    "lint": "eslint src functions tests worker-jadwal --ext .js,.jsx,.mjs",
     "test": "node tests/bmkg.test.mjs && vitest run"
   },
   "dependencies": {

@@ -37,6 +37,17 @@
 | `GOOGLE_MAPS_API_KEY` | Opsional | Untuk pencarian alamat `/api/places` (FieldMask Essentials + rate limit 60 req/menit) |
 
 ## 4. Ringkasan Privasi & Moderasi
-- **Hash IP & Perangkat**: Dihash satu arah dengan HMAC-SHA256 untuk rate limit di database (`rate_limit_events`) serta validasi surut (minimal 2 token & 2 IP berbeda) dan otomatis dibersihkan setelah **7 hari** oleh cron GitHub Actions (`telegram-dispatch.yml`, tiap 15 menit). Jika workflow itu mati, pembersihan dan sinkronisasi BMKG ikut berhenti.
+- **Hash IP & Perangkat**: Dihash satu arah dengan HMAC-SHA256 untuk rate limit di database (`rate_limit_events`) serta validasi surut (minimal 2 token & 2 IP berbeda) dan otomatis dibersihkan setelah **7 hari** oleh Worker penjadwal (`worker-jadwal/`, tiap 15 menit). Jika Worker itu mati, pembersihan dan sinkronisasi BMKG ikut berhenti.
 - **Foto Laporan**: Diunggah lewat `/api/upload-photo` (cek magic bytes, batas 5 MB, hapus EXIF/GPS biner), tautannya baru dipublikasikan setelah ditinjau pengelola.
 - **Notifikasi Bahaya Telegram**: Menggunakan template tetap tanpa AI (minimal 3 pelapor berbeda dari 2 sumber). Obrolan bot memakai Gemini: teks pertanyaan ikut dikirim, nama dan lokasi tidak.
+
+## Penjadwal 15 Menit (Cloudflare Worker)
+
+Folder `worker-jadwal/` berisi Worker terpisah bernama `jingokbanyu-jadwal`. Tiap 15 menit (menit 7, 22, 37, 52) Worker ini:
+
+1. mengambil peringatan dini BMKG dan mengirimkannya ke `/api/bmkg`;
+2. memanggil `/api/telegram-dispatch` untuk notifikasi dan pembersihan data 7 hari.
+
+- **Secret**: `CRON_SECRET` di Worker ini harus sama dengan `CRON_SECRET` di proyek Pages. Jika salah satu diganti, ganti keduanya lalu deploy ulang Pages.
+- **Cek kesehatan**: Workers & Pages > `jingokbanyu-jadwal` > Settings > Trigger Events > View events. Jalan yang gagal tercatat merah, rinciannya di tab Logs.
+- **GitHub Actions** (`telegram-dispatch.yml`) hanya cadangan manual: tab Actions > Run workflow. Perlu secret `CRON_SECRET` yang sama di GitHub.

@@ -2,10 +2,10 @@ import { classifyBmkgAlertRegion } from '../../src/lib/bmkgRegion.js';
 
 /**
  * Cloudflare Pages Function: Proxy & Sync Cache untuk Data Terbuka BMKG
- * - GET  /api/bmkg?type=alerts  -> Membaca snapshot BMKG CAP terbaru dari Supabase (disinkronkan tiap 15 menit via GitHub Actions),
+ * - GET  /api/bmkg?type=alerts  -> Membaca snapshot BMKG CAP terbaru dari Supabase (disinkronkan tiap 15 menit oleh Worker penjadwal),
  *                                  dicache 2 menit di Cloudflare Edge, bebas dari BMKG HTTP 429 pada IP Cloudflare.
  * - POST /api/bmkg              -> Endpoint internal (Authorization: Bearer CRON_SECRET) yang menerima RSS XML + detail CAP XML
- *                                  dari GitHub Actions runner, mem-parsing poligon Palembang, dan menyimpan ke tabel bmkg_alert_cache.
+ *                                  dari Worker penjadwal (worker-jadwal/), mem-parsing poligon Palembang, dan menyimpan ke tabel bmkg_alert_cache.
  */
 
 const CORS_HEADERS = {
@@ -258,7 +258,7 @@ export async function onRequest(context) {
   const cache = caches.default;
   const freshCacheKey = new Request('https://bmkg-edge-cache.internal/v3/alerts-id', { method: 'GET' });
 
-  // POST /api/bmkg -> Sinkronisasi snapshot BMKG dari GitHub Actions (non-Cloudflare IP)
+  // POST /api/bmkg -> Sinkronisasi snapshot BMKG dari Worker penjadwal (worker-jadwal/)
   if (request.method === 'POST') {
     const cronSecret = env?.CRON_SECRET;
     const authHeader = request.headers.get('Authorization') || '';
@@ -331,7 +331,7 @@ export async function onRequest(context) {
     const edgeCached = await cache.match(freshCacheKey);
     if (edgeCached) return edgeCached;
 
-    // 1. Utamakan snapshot BMKG dari Supabase (hasil sinkronisasi GitHub Actions setiap 15 menit)
+    // 1. Utamakan snapshot BMKG dari Supabase (hasil sinkronisasi Worker penjadwal setiap 15 menit)
     let staleFallbackPayload = null;
     try {
       const rows = await supabaseRest(env, 'bmkg_alert_cache?id=eq.sumsel_alerts&select=payload,fetched_at');
