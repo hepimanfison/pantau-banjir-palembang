@@ -109,8 +109,8 @@ export default function LocationSearchBar({ onSelectDestination, onPickOnMap, on
         );
         if (gRes.ok) {
           const gData = await gRes.json();
-          if (gData?.ok && gData?.configured) {
-            setOnlineResults(gData.suggestions || []);
+          if (gData?.ok && gData?.configured && Array.isArray(gData.suggestions) && gData.suggestions.length > 0) {
+            setOnlineResults(gData.suggestions);
             return;
           }
         }

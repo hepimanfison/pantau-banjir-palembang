@@ -8,6 +8,7 @@ export function buildUnavailableWeather() {
     prob3h: null,
     todayMm: null,
     hourlyForecastMm: [null, null, null],
+    rainWindow: null,
     dailyDates: [],
     dailyRainMm: [],
     bmkgAlerts: [],
@@ -59,6 +60,61 @@ export function getWeatherAlertStatus(todayMm, source = 'live') {
   };
 }
 
+
+function computeTodayRainWindow(hourly, todayStr, hourPrefix) {
+  if (!Array.isArray(hourly?.time)) return null;
+  const times = hourly.time;
+  const precips = hourly.precipitation || [];
+  const probs = hourly.precipitation_probability || [];
+
+  const todayIndices = [];
+  for (let i = 0; i < times.length; i++) {
+    if (typeof times[i] === 'string' && times[i].startsWith(todayStr)) {
+      todayIndices.push(i);
+    }
+  }
+  if (!todayIndices.length) return null;
+
+  const upcoming = todayIndices.filter((i) => times[i] >= hourPrefix);
+  const pool = upcoming.length ? upcoming : todayIndices;
+
+  let peakIdx = pool[0];
+  let bestScore = -1;
+  for (const i of pool) {
+    const mm = Number(precips[i] ?? 0);
+    const prob = Number(probs[i] ?? 0);
+    const score = (Number.isFinite(mm) ? mm : 0) * 100 + (Number.isFinite(prob) ? prob : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      peakIdx = i;
+    }
+  }
+
+  const peakMm = Number((Number(precips[peakIdx] ?? 0)).toFixed(1));
+  const peakProb = Math.round(Number(probs[peakIdx] ?? 0));
+  const peakHour = `${times[peakIdx].slice(11, 13)}.00 WIB`;
+
+  const rainyHours = pool.filter((i) => {
+    const mm = Number(precips[i] ?? 0);
+    const prob = Number(probs[i] ?? 0);
+    return mm >= 0.5 || prob >= 50;
+  });
+
+  let windowLabel = peakHour;
+  if (rainyHours.length >= 2) {
+    const firstH = times[rainyHours[0]].slice(11, 13);
+    const lastH = times[rainyHours[rainyHours.length - 1]].slice(11, 13);
+    windowLabel = firstH === lastH ? `${firstH}.00 WIB` : `${firstH}.00–${lastH}.00 WIB`;
+  }
+
+  return {
+    windowLabel,
+    peakHour,
+    peakMm,
+    peakProb
+  };
+}
+
 export async function fetchLiveWeatherAndAlerts() {
   const weather = buildUnavailableWeather();
 
@@ -76,6 +132,7 @@ export async function fetchLiveWeatherAndAlerts() {
 
     let prob3h = null;
     let hourlyForecastMm = [null, null, null];
+    let rainWindow = null;
     if (Array.isArray(data?.hourly?.time)) {
       const hourPrefix = new Date()
         .toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' })
@@ -103,6 +160,7 @@ export async function fetchLiveWeatherAndAlerts() {
             : null;
         });
       }
+      rainWindow = computeTodayRainWindow(data.hourly, todayStr, hourPrefix);
     }
 
     const allDates = data?.daily?.time ?? [];
@@ -126,6 +184,7 @@ export async function fetchLiveWeatherAndAlerts() {
     weather.prob3h = prob3h;
     weather.todayMm = todayMm;
     weather.hourlyForecastMm = hourlyForecastMm;
+    weather.rainWindow = rainWindow;
     weather.dailyDates = dailyDates;
     weather.dailyRainMm = dailyRainMm;
     weather.fetchedAtMs = nowMs;

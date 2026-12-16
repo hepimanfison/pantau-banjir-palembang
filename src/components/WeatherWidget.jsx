@@ -48,7 +48,7 @@ export default function WeatherWidget({ weather, onRefresh, topOffset = 116 }) {
   });
 
   return (
-    <section style={{ top: `${topOffset}px` }} className="fixed right-3 z-20 w-[280px] max-w-[calc(100vw-24px)] bg-white/95 backdrop-blur-md border border-slate-200/80 shadow-lg rounded-2xl overflow-hidden">
+    <section style={{ top: `${topOffset}px` }} className="fixed right-3 z-20 w-[300px] max-w-[calc(100vw-24px)] bg-white/95 backdrop-blur-md border border-slate-200/80 shadow-lg rounded-2xl overflow-hidden">
       <div className="px-3.5 py-2.5 bg-gradient-to-r from-sky-50 to-blue-50/70 border-b border-slate-100 flex items-center justify-between">
         <button
           type="button"
@@ -56,7 +56,7 @@ export default function WeatherWidget({ weather, onRefresh, topOffset = 116 }) {
           className="flex items-center gap-2 text-left min-w-0"
         >
           <CloudRain className="w-4 h-4 text-blue-600 shrink-0" />
-          <span className="text-xs font-bold text-slate-800 truncate">Cuaca Palembang</span>
+          <span className="text-xs font-bold text-slate-800 whitespace-nowrap">Cuaca Palembang</span>
           {collapsed && (
             <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full border shrink-0 ${alertInfo.classes}`}>
               {isLive && weather.currentMm !== null ? `${weather.currentMm} mm` : 'N/A'}
@@ -66,7 +66,7 @@ export default function WeatherWidget({ weather, onRefresh, topOffset = 116 }) {
         <div className="flex items-center gap-1 shrink-0">
           {!collapsed && (
             <span
-              className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full border ${
+              className={`text-[9px] font-semibold px-1.5 py-0.5 rounded-full border whitespace-nowrap ${
                 isLive
                   ? 'bg-sky-100 text-sky-800 border-sky-200'
                   : 'bg-slate-200 text-slate-700 border-slate-300'
@@ -97,9 +97,18 @@ export default function WeatherWidget({ weather, onRefresh, topOffset = 116 }) {
 
       {!collapsed && (
         <div className="p-3.5 space-y-3 max-h-[calc(100vh-220px)] overflow-y-auto custom-scrollbar">
-          <div className={`px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-2 border ${alertInfo.classes}`}>
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span>{alertInfo.label}</span>
+          <div className={`px-2.5 py-2 rounded-xl border ${alertInfo.classes}`}>
+            <div className="text-xs font-bold flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{alertInfo.label}</span>
+            </div>
+            {isLive && weather.rainWindow && (
+              <p className="text-[10px] font-medium mt-1 pl-6 opacity-90 leading-snug">
+                {weather.rainWindow.peakMm > 0 || weather.rainWindow.peakProb >= 40
+                  ? `Perkiraan pukul ${weather.rainWindow.windowLabel} • Peluang maks ${weather.rainWindow.peakProb}% (~${weather.rainWindow.peakMm} mm/jam di ${weather.rainWindow.peakHour})`
+                  : `Peluang hujan maks hari ini ${weather.rainWindow.peakProb}% (sekitar ${weather.rainWindow.peakHour})`}
+              </p>
+            )}
           </div>
 
           {isLive ? (
