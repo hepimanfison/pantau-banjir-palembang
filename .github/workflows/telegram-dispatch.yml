@@ -54,7 +54,8 @@ jobs:
               method='POST',
               headers={
                   'Authorization': f"Bearer {os.environ['CRON_SECRET']}",
-                  'Content-Type': 'application/json'
+                  'Content-Type': 'application/json',
+                  'User-Agent': 'PantauBanjirCron/2.22'
               }
           )
           with urllib.request.urlopen(post_req, timeout=20) as presp:
