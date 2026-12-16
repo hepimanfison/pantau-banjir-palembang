@@ -112,6 +112,7 @@ export default function ReportFormModal({
         location_name: locationName.trim(),
         latitude: numLat,
         longitude: numLng,
+        depth_category: selectedDepth.id,
         severity: selectedDepth.severity,
         water_depth_cm: selectedDepth.depthCm,
         description: finalDesc,
