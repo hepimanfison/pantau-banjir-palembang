@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Waves, PanelLeft, X, Shield, ChevronLeft, ChevronRight, Layers,
-  ChevronDown, MapPin, ShieldCheck, CloudRain, PlusCircle, Crosshair, Navigation, Car, AlertTriangle, Info, HeartPulse, Bell, WifiOff, Map as MapIcon, Send, Archive
+  ChevronDown, MapPin, ShieldCheck, CloudRain, PlusCircle, Crosshair, Navigation, Car, AlertTriangle, Info, HeartPulse, Bell, WifiOff, Map as MapIcon, Send, Archive, Route, Share2
 } from 'lucide-react';
 import FloodMap from './components/FloodMap';
 import WeatherWidget from './components/WeatherWidget';
@@ -16,6 +16,8 @@ import PostFloodHealthModal from './components/PostFloodHealthModal';
 import TelegramAlertModal from './components/TelegramAlertModal';
 import LiteModeView from './components/LiteModeView';
 import ArchiveModal from './components/ArchiveModal';
+import RouteCheckModal from './components/RouteCheckModal';
+import ShareCardModal from './components/ShareCardModal';
 import {
   getSavedLiteMode,
   saveLiteMode,
@@ -79,6 +81,8 @@ export default function App() {
   const [healthModalOpen, setHealthModalOpen] = useState(false);
   const [telegramModalOpen, setTelegramModalOpen] = useState(false);
   const [archiveModalOpen, setArchiveModalOpen] = useState(false);
+  const [routeModalOpen, setRouteModalOpen] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
   const [isPickMode, setIsPickMode] = useState(false);
   const [pickPurpose, setPickPurpose] = useState('report'); // 'report' | 'proximity'
   const [pickedCoords, setPickedCoords] = useState(null);
@@ -686,6 +690,24 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => setRouteModalOpen(true)}
+              aria-label="Cek Koridor Rute Asal ke Tujuan"
+              className="min-h-[44px] sm:min-h-[36px] flex items-center gap-1.5 px-2.5 py-2 sm:py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 text-[11px] sm:text-xs font-semibold transition shrink-0"
+            >
+              <Route className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+              <span>Rute</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShareModalOpen(true)}
+              aria-label="Buat Kartu Ringkasan Siap Share ke WA"
+              className="min-h-[44px] sm:min-h-[36px] flex items-center gap-1.5 px-2.5 py-2 sm:py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 text-[11px] sm:text-xs font-semibold transition shrink-0"
+            >
+              <Share2 className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+              <span>Share</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setTelegramModalOpen(true)}
               aria-label="Notifikasi Banjir via Telegram"
               className="min-h-[44px] sm:min-h-[36px] flex items-center gap-1.5 px-2.5 py-2 sm:py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 text-[11px] sm:text-xs font-semibold transition shrink-0"
@@ -1050,6 +1072,24 @@ export default function App() {
       <ArchiveModal
         isOpen={archiveModalOpen}
         onClose={() => setArchiveModalOpen(false)}
+        onToast={showToast}
+      />
+
+      <RouteCheckModal
+        isOpen={routeModalOpen}
+        onClose={() => setRouteModalOpen(false)}
+        reports={reports}
+        hotspotEvaluations={hotspotEvaluations}
+        userLocation={userLocation}
+        onToast={showToast}
+      />
+
+      <ShareCardModal
+        isOpen={shareModalOpen}
+        onClose={() => setShareModalOpen(false)}
+        weather={weather}
+        weatherAlert={weatherAlert}
+        reports={reports}
         onToast={showToast}
       />
 
