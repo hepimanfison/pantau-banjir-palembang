@@ -27,6 +27,10 @@ function loadTurnstile() {
   return scriptPromise;
 }
 
+export function preloadTurnstile() {
+  if (TURNSTILE_SITE_KEY) loadTurnstile().catch(() => {});
+}
+
 /**
  * Token hanya berlaku sekali dan 5 menit. Naikkan resetKey setiap kali token sudah dipakai.
  */

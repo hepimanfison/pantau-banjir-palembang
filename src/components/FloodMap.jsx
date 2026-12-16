@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import {
   PALEMBANG_CENTER,
@@ -19,6 +19,49 @@ import {
 
 function escapeHtml(str) {
   return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+const BATAS_TUNGGU_PETA_MS = 7000;
+
+/** Pasang peta dasar pertama; kalau tidak ada gambar yang masuk, coba yang berikutnya. */
+export function pasangPetaDasar(map, kandidat, lapor, batasMs = BATAS_TUNGGU_PETA_MS) {
+  let timer = null;
+  let lepas = () => {};
+  const coba = (ke) => {
+    const layer = kandidat[ke];
+    const terakhir = ke === kandidat.length - 1;
+    let gagal = 0;
+    const berhasil = () => {
+      lepas();
+      lapor(ke === 0 ? 'ok' : 'cadangan');
+    };
+    const menyerah = () => {
+      if (terakhir) {
+        // Tetap dipantau: kalau koneksi pulih, pesan gagal hilang sendiri
+        lapor('gagal');
+        return;
+      }
+      lepas();
+      map.removeLayer(layer);
+      coba(ke + 1);
+    };
+    const salah = () => {
+      gagal += 1;
+      if (gagal === 4) menyerah();
+    };
+    lepas = () => {
+      clearTimeout(timer);
+      layer.off('tileload', berhasil);
+      layer.off('tileerror', salah);
+    };
+    layer.on('tileload', berhasil);
+    layer.on('tileerror', salah);
+    timer = setTimeout(menyerah, batasMs);
+    layer.addTo(map);
+    layer.bringToBack();
+  };
+  coba(0);
+  return () => lepas();
 }
 
 export default function FloodMap({
@@ -46,6 +89,8 @@ export default function FloodMap({
   const baseLayersRef = useRef({});
   const pickModeRef = useRef(isPickMode);
   const onMapPickRef = useRef(onMapPick);
+  const [petaDasarStatus, setPetaDasarStatus] = useState('ok'); // 'ok' | 'cadangan' | 'gagal'
+  const [cobaLagi, setCobaLagi] = useState(0);
 
   pickModeRef.current = isPickMode;
   onMapPickRef.current = onMapPick;
@@ -60,8 +105,10 @@ export default function FloodMap({
     });
 
     baseLayersRef.current = {
-      osm: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      // Alamat resmi tanpa subdomain a/b/c, dan Referer wajib menurut kebijakan tile OSM
+      osm: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '&copy; OpenStreetMap contributors',
+        referrerPolicy: 'strict-origin-when-cross-origin',
         maxZoom: 19
       }),
       topo: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
@@ -73,7 +120,6 @@ export default function FloodMap({
         maxZoom: 19
       })
     };
-    baseLayersRef.current.osm.addTo(map);
 
     groupsRef.current = {
       risk: L.layerGroup().addTo(map),
@@ -130,15 +176,12 @@ export default function FloodMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    Object.entries(baseLayersRef.current).forEach(([key, layer]) => {
-      if (key === basemap) {
-        if (!map.hasLayer(layer)) layer.addTo(map);
-        layer.bringToBack();
-      } else if (map.hasLayer(layer)) {
-        map.removeLayer(layer);
-      }
-    });
-  }, [basemap]);
+    const layers = baseLayersRef.current;
+    Object.values(layers).forEach((layer) => map.removeLayer(layer));
+    setPetaDasarStatus('ok');
+    // Jika peta pilihan tidak mengirim satu gambar pun, pindah ke penyedia lain supaya layar tidak kosong
+    return pasangPetaDasar(map, [layers[basemap], basemap === 'osm' ? layers.topo : layers.osm], setPetaDasarStatus);
+  }, [basemap, cobaLagi]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -306,6 +349,12 @@ export default function FloodMap({
       .addTo(grp);
   }, [userLocation]);
 
+  // className wadah harus tetap: kalau React menulis ulang, kelas milik Leaflet (leaflet-container)
+  // ikut terhapus dan semua gambar peta menciut jadi lebar 0 (layar kosong, tinggal titik).
+  useEffect(() => {
+    containerRef.current?.classList.toggle('map-pick-cursor', isPickMode);
+  }, [isPickMode]);
+
   useEffect(() => {
     if (mapRef.current && flyTarget) {
       mapRef.current.flyTo([flyTarget.lat, flyTarget.lng], flyTarget.zoom || 15, { duration: 0.9 });
@@ -313,10 +362,20 @@ export default function FloodMap({
   }, [flyTarget]);
 
   return (
-    <div
-      ref={containerRef}
-      className={`fixed inset-0 w-full h-screen z-[1] ${isPickMode ? 'map-pick-cursor' : ''}`}
-      aria-label="Peta Pemantauan Banjir Kota Palembang"
-    />
+    <>
+      <div
+        ref={containerRef}
+        className="fixed inset-0 w-full h-screen z-[1]"
+        aria-label="Peta Pemantauan Banjir Kota Palembang"
+      />
+      {petaDasarStatus === 'gagal' && (
+        <div role="alert" className="fixed left-3 right-3 top-1/2 -translate-y-1/2 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-80 z-[2] bg-white border border-amber-300 shadow-lg rounded-2xl p-3.5 text-xs text-slate-700 space-y-2">
+          <p><strong>Gambar peta belum bisa dimuat.</strong> Koneksi mungkin lambat atau server peta terblokir di jaringan Anda. {isPickMode ? 'Batalkan lalu pakai tombol "Gunakan GPS" untuk mengisi lokasi.' : 'Titik yang tampil tetap benar.'}</p>
+          <button type="button" onClick={() => setCobaLagi((n) => n + 1)} className="min-h-[44px] px-4 rounded-xl bg-blue-600 text-white font-bold">
+            Muat ulang peta
+          </button>
+        </div>
+      )}
+    </>
   );
 }

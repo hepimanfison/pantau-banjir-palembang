@@ -18,6 +18,7 @@ function isInPalembangBounds(lat, lng) {
 
 export default function ReportFormModal({
   isOpen,
+  isPicking = false,
   pickedCoords,
   isOnline = true,
   requireVerification = false,
@@ -46,7 +47,7 @@ export default function ReportFormModal({
     }
   }, [pickedCoords]);
 
-  if (!isOpen) return null;
+  if (!isOpen && !isPicking) return null;
 
   const numLat = parseFloat(lat);
   const numLng = parseFloat(lng);
@@ -152,7 +153,8 @@ export default function ReportFormModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    // Saat memilih titik di peta, form hanya disembunyikan supaya verifikasi tidak mulai dari awal lagi
+    <div aria-hidden={!isOpen} className={`${isOpen ? '' : 'invisible pointer-events-none'} fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4`}>
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden border border-slate-200">
         <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
           <div className="flex items-center gap-2.5">
@@ -316,6 +318,11 @@ export default function ReportFormModal({
           </div>
 
           {needsToken && <TurnstileWidget resetKey={tsResetKey} onToken={setTurnstileToken} />}
+          {needsToken && !turnstileToken && (
+            <p className="text-[11px] text-slate-500">
+              Verifikasi anti-bot berjalan otomatis dan bisa lebih lama di jaringan lambat. Sambil menunggu, lengkapi isian di atas.
+            </p>
+          )}
 
           {submitError && (
             <div className="px-3 py-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
@@ -337,7 +344,7 @@ export default function ReportFormModal({
               className="px-5 py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1.5 disabled:opacity-60 min-h-[44px]"
             >
               <Send className="w-3.5 h-3.5" />
-              {submitting ? 'Mengirim...' : submitError ? 'Coba Kirim Lagi' : 'Kirim Laporan'}
+              {submitting ? 'Mengirim...' : needsToken && !turnstileToken ? 'Menunggu verifikasi' : submitError ? 'Coba Kirim Lagi' : 'Kirim Laporan'}
             </button>
           </div>
         </form>

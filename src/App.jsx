@@ -8,6 +8,7 @@ import WeatherWidget from './components/WeatherWidget';
 import ReportDetailCard from './components/ReportDetailCard';
 import OfflineQueueModal from './components/OfflineQueueModal';
 import ReportFormModal from './components/ReportFormModal';
+import { preloadTurnstile } from './components/TurnstileWidget';
 import AdminDashboard from './components/AdminDashboard';
 import RainSimulatorPanel from './components/RainSimulatorPanel';
 import ProximityRiskCard from './components/ProximityRiskCard';
@@ -129,6 +130,13 @@ export default function App() {
       if (ro) ro.disconnect();
       window.removeEventListener('resize', updateOffset);
     };
+  }, []);
+
+  // Unduh skrip verifikasi lebih awal supaya form laporan tidak menunggu dari nol
+  useEffect(() => {
+    if (!isSupabaseConfigured) return undefined;
+    const t = setTimeout(preloadTurnstile, 3000);
+    return () => clearTimeout(t);
   }, []);
 
   const showToast = useCallback((message, type = 'info') => {
@@ -586,7 +594,7 @@ export default function App() {
 
       {/* Map Pick Mode Banner */}
       {isPickMode && (
-        <div style={{ top: `${headerBottom}px` }} className="fixed left-1/2 -translate-x-1/2 z-50 bg-blue-600 text-white px-4 py-2.5 rounded-full shadow-xl flex items-center gap-3">
+        <div style={{ top: `${headerBottom}px` }} className="fixed left-1/2 -translate-x-1/2 z-50 w-max max-w-[calc(100vw-1.5rem)] bg-blue-600 text-white px-4 py-2.5 rounded-full shadow-xl flex items-center gap-3">
           <Crosshair className="w-4 h-4 animate-pulse" />
           <span className="text-xs sm:text-sm font-medium">
             {pickPurpose === 'proximity' ? 'Klik titik di peta untuk cek radius 2 km' : 'Klik lokasi banjir di peta'}
@@ -950,7 +958,7 @@ export default function App() {
         )}
       </section>
 
-      <WeatherWidget weather={weather} topOffset={headerBottom} onRefresh={() => { loadWeather(); showToast('Data cuaca diperbarui.', 'info'); }} />
+      {!isPickMode && <WeatherWidget weather={weather} topOffset={headerBottom} onRefresh={() => { loadWeather(); showToast('Data cuaca diperbarui.', 'info'); }} />}
 
       {!selectedReport && !userLocation && (
         <RainSimulatorPanel
@@ -1065,6 +1073,7 @@ export default function App() {
         isOnline={isOnline}
         requireVerification={isSupabaseConfigured}
         isOpen={reportModalOpen}
+        isPicking={isPickMode && pickPurpose === 'report'}
         pickedCoords={pickedCoords}
         onClose={() => setReportModalOpen(false)}
         onStartPickOnMap={() => { if (liteMode) { setLiteMode(false); saveLiteMode(false); } setPickPurpose('report'); setReportModalOpen(false); setIsPickMode(true); }}

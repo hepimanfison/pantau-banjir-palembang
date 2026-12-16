@@ -16,7 +16,7 @@ html, body, #root {
   background: #e2e8f0;
 }
 
-.map-pick-cursor .leaflet-container {
+.leaflet-container.map-pick-cursor {
   cursor: crosshair !important;
 }
 

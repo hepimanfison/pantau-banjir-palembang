@@ -38,7 +38,7 @@ const setOnline = (v) => {
   Object.defineProperty(navigator, 'onLine', { value: v, configurable: true });
   fireEvent(window, new Event(v ? 'online' : 'offline'));
 };
-const sendBtn = () => screen.getByRole('button', { name: /^(Kirim Laporan|Coba Kirim Lagi)$/ });
+const sendBtn = () => screen.getByRole('button', { name: /^(Kirim Laporan|Coba Kirim Lagi|Menunggu verifikasi)$/ });
 
 async function fillForm({ photo = false } = {}) {
   fireEvent.click(screen.getAllByRole('button', { name: /Lapor Banjir/ })[0]);
@@ -100,6 +100,21 @@ describe('Warga mengirim laporan dari form sampai tersimpan', () => {
     render(<App />);
     await fillForm();
     expect(sendBtn().disabled).toBe(true);
+  });
+
+  it('memilih titik di peta tidak mengulang verifikasi dari awal', async () => {
+    const asli = window.turnstile.render;
+    let jumlah = 0;
+    window.turnstile.render = (el, o) => { jumlah += 1; return asli(el, o); };
+    render(<App />);
+    await fillForm();
+    const sebelum = jumlah;
+    fireEvent.click(screen.getByRole('button', { name: /Pilih.*Peta/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Batal' }));
+    expect(screen.getByLabelText(/Nama Lokasi/).value).toBe('Simpang Uji');
+    await waitFor(() => expect(sendBtn().disabled).toBe(false));
+    expect(sebelum).toBe(1);
+    expect(jumlah).toBe(1);
   });
 
   it('setelah gagal, isi form tetap ada dan percobaan kedua memakai token baru', async () => {
