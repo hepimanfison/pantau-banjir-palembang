@@ -21,7 +21,7 @@ export default function AboutMethodModal({ isOpen, onClose }) {
             <Info className="w-5 h-5 text-cyan-400 shrink-0" />
             <div>
               <h2 className="text-sm sm:text-base font-bold">Tentang &amp; Metode</h2>
-              <p className="text-[11px] text-slate-300">Pantau Banjir &amp; Risiko Wilayah Kota Palembang</p>
+              <p className="text-[11px] text-slate-300">JingokBanyu — Pantau Banjir Palembang</p>
             </div>
           </div>
           <button
@@ -35,6 +35,15 @@ export default function AboutMethodModal({ isOpen, onClose }) {
         </div>
 
         <div className="p-5 overflow-y-auto custom-scrollbar space-y-5 text-xs text-slate-700 leading-relaxed">
+          {/* Logo JingokBanyu */}
+          <div className="flex justify-center py-1">
+            <img
+              src="/logo-jingokbanyu-full.png"
+              alt="JingokBanyu — Pantau Banjir Palembang"
+              className="h-24 sm:h-28 object-contain"
+            />
+          </div>
+
           {/* Status Independen */}
           <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 flex items-start gap-2.5">
             <ShieldAlert className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />

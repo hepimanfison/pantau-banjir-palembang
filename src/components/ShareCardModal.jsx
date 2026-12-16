@@ -108,12 +108,15 @@ export default function ShareCardModal({
     ctx.fillText('PEMANTAUAN GENANGAN WARGA', 64, 92);
 
     ctx.fillStyle = '#ffffff';
-    ctx.font = '800 54px Inter, system-ui, sans-serif';
-    ctx.fillText('Pantau Banjir Palembang', 64, 158);
+    ctx.font = '800 60px Inter, system-ui, sans-serif';
+    ctx.fillText('Jingok', 64, 158);
+    const jWidth = ctx.measureText('Jingok').width;
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillText('Banyu', 64 + jWidth, 158);
 
     ctx.fillStyle = '#cbd5e1';
-    ctx.font = '500 24px Inter, system-ui, sans-serif';
-    ctx.fillText('Proyek warga independen • Bukan kanal resmi Pemkot/BPBD/BMKG', 64, 206);
+    ctx.font = '500 23px Inter, system-ui, sans-serif';
+    ctx.fillText('Pantau Banjir Palembang • Proyek warga independen (bukan kanal resmi)', 64, 206);
 
     drawRoundedRect(ctx, 64, 238, 430, 52, 26, 'rgba(255,255,255,0.14)', 'rgba(255,255,255,0.28)');
     ctx.fillStyle = '#ffffff';
@@ -238,7 +241,7 @@ export default function ShareCardModal({
 
   const handleNativeShare = async () => {
     const summaryText =
-      `Info Pantau Banjir Palembang (${nowStr})\n` +
+      `Info JingokBanyu — Pantau Banjir Palembang (${nowStr})\n` +
       `• Prakiraan cuaca: ${weatherAlert?.shortLabel || '-'}${weather?.todayMm != null ? ` (~${weather.todayMm} mm/hari)` : ''}\n` +
       `• Laporan warga aktif: ${activeReports.length}\n` +
       `Peta & lapor genangan: https://pantau-banjir-palembang.pages.dev\n` +
@@ -250,7 +253,7 @@ export default function ShareCardModal({
         const file = blob ? new File([blob], 'pantau-banjir-palembang.png', { type: 'image/png' }) : null;
         if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
           await navigator.share({
-            title: 'Pantau Banjir Palembang',
+            title: 'JingokBanyu — Pantau Banjir Palembang',
             text: summaryText,
             files: [file]
           });

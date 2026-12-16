@@ -611,11 +611,17 @@ export default function App() {
             >
               <PanelLeft className="w-4 h-4" />
             </button>
-            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br from-blue-600 to-cyan-500 flex items-center justify-center text-white shadow-sm shrink-0">
-              <Waves className="w-4 h-4 sm:w-5 sm:h-5" />
-            </div>
+            <img
+              src="/logo-jingokbanyu-icon.png"
+              alt="Logo JingokBanyu"
+              className="w-9 h-9 sm:w-10 sm:h-10 object-contain shrink-0"
+            />
             <div>
-              <h1 className="text-xs sm:text-base font-bold text-slate-900 leading-tight">Pantau Banjir &amp; Risiko Wilayah</h1>
+              <h1 className="text-sm sm:text-base font-extrabold leading-tight tracking-tight">
+                <span className="text-slate-900">Jingok</span>
+                <span className="text-sky-500">Banyu</span>
+                <span className="hidden sm:inline text-slate-500 font-semibold text-xs ml-1.5">— Pantau Banjir Palembang</span>
+              </h1>
               <p className="text-[10px] sm:text-[11px] text-slate-500">
                 Proyek warga independen • Bukan kanal resmi Pemkot/BPBD/BMKG
               </p>
