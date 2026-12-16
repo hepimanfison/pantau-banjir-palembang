@@ -92,7 +92,7 @@ export default function LocationSearchBar({ onSelectDestination, onPickOnMap, on
 
   const parsedCoord = useMemo(() => parseCoordinatesOrMapsUrl(query), [query]);
 
-  const fetchOnlinePlaces = async (rawQuery, signal) => {
+  const fetchOnlinePlaces = async (rawQuery, signal, { allowNominatim = false } = {}) => {
     const q = rawQuery.trim();
     if (q.length < 2) {
       setOnlineResults([]);
@@ -116,10 +116,10 @@ export default function LocationSearchBar({ onSelectDestination, onPickOnMap, on
         }
       } catch (err) {
         if (err?.name === 'AbortError') return;
-        // Fallback diam-diam ke OpenStreetMap jika /api/places belum dikonfigurasi
+        // Fallback ke OpenStreetMap jika /api/places belum dikonfigurasi
       }
 
-      // 2. Fallback: Photon (Komoot) — cepat & mendukung fuzzy autocomplete area Palembang
+      // 2. Fallback: Photon (Komoot) untuk fuzzy autocomplete area Palembang
       if (q.length < 3) {
         setOnlineResults([]);
         return;
@@ -145,8 +145,8 @@ export default function LocationSearchBar({ onSelectDestination, onPickOnMap, on
         });
       }
 
-      // 3. Fallback ke Nominatim jika Photon mengembalikan sedikit hasil
-      if (results.length < 2) {
+      // 3. Fallback ke Nominatim HANYA saat pengguna menekan Enter (bukan saat autocomplete mengetik)
+      if (allowNominatim && results.length < 2) {
         const cleanQ = q.toLowerCase().includes('palembang') ? q : `${q}, Palembang`;
         const nomUrl = `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=id&viewbox=104.60,-3.15,104.92,-2.82&q=${encodeURIComponent(cleanQ)}`;
         const nRes = await fetch(nomUrl, {
@@ -161,7 +161,7 @@ export default function LocationSearchBar({ onSelectDestination, onPickOnMap, on
             sub: row.display_name.split(',').slice(1, 3).join(', ').trim() || 'Kota Palembang',
             lat: Number(Number(row.lat).toFixed(6)),
             lng: Number(Number(row.lon).toFixed(6)),
-            kind: 'Peta'
+            kind: 'OSM'
           }));
           results = [...results, ...nomMapped];
         }
@@ -177,7 +177,7 @@ export default function LocationSearchBar({ onSelectDestination, onPickOnMap, on
     }
   };
 
-  // Live debounced autocomplete seperti Google Maps saat user mengetik
+  // Live debounced autocomplete saat user mengetik (tanpa Nominatim sesuai kebijakan OSM)
   useEffect(() => {
     const q = query.trim();
     if (!q || q.length < 2 || parsedCoord) {
@@ -190,7 +190,7 @@ export default function LocationSearchBar({ onSelectDestination, onPickOnMap, on
       if (abortRef.current) abortRef.current.abort();
       const ctrl = new AbortController();
       abortRef.current = ctrl;
-      fetchOnlinePlaces(q, ctrl.signal);
+      fetchOnlinePlaces(q, ctrl.signal, { allowNominatim: false });
     }, 350);
 
     return () => clearTimeout(timer);
@@ -200,7 +200,6 @@ export default function LocationSearchBar({ onSelectDestination, onPickOnMap, on
     setQuery(item.name);
     setOpen(false);
 
-    // Jika hasil dari Google Places Autocomplete (belum ada lat/lng), ambil koordinatnya via /api/places?action=details
     if (item.placeId && (item.lat == null || item.lng == null)) {
       setSearchingOnline(true);
       try {
@@ -208,7 +207,6 @@ export default function LocationSearchBar({ onSelectDestination, onPickOnMap, on
           `/api/places?action=details&placeId=${encodeURIComponent(item.placeId)}&session=${encodeURIComponent(sessionTokenRef.current)}`
         );
         const data = await res.json();
-        // Reset session token setelah 1 sesi selesai dipilih
         sessionTokenRef.current = createSessionToken();
         if (data?.ok && data.lat != null && data.lng != null) {
           setOnlineResults([]);
@@ -253,7 +251,7 @@ export default function LocationSearchBar({ onSelectDestination, onPickOnMap, on
       if (abortRef.current) abortRef.current.abort();
       const ctrl = new AbortController();
       abortRef.current = ctrl;
-      fetchOnlinePlaces(query, ctrl.signal);
+      fetchOnlinePlaces(query, ctrl.signal, { allowNominatim: true });
       setOpen(true);
     } else if (onToast) {
       onToast('Ketik minimal 2 huruf nama tempat/jalan di Palembang.', 'info');
@@ -263,7 +261,6 @@ export default function LocationSearchBar({ onSelectDestination, onPickOnMap, on
   const combinedResults = useMemo(() => {
     const seen = new Set();
     const merged = [];
-    // Utamakan hasil Google Places di atas jika tersedia
     const prioritized = [...onlineResults, ...localMatches];
     for (const item of prioritized) {
       const key = item.placeId
@@ -277,6 +274,8 @@ export default function LocationSearchBar({ onSelectDestination, onPickOnMap, on
     return merged.slice(0, 8);
   }, [localMatches, onlineResults]);
 
+  const hasOsmResults = combinedResults.some((item) => item.kind === 'OSM');
+
   return (
     <div ref={boxRef} className="relative w-full sm:w-[240px] md:w-[270px]">
       <form onSubmit={handleSubmit} className="relative flex items-center">
@@ -284,6 +283,7 @@ export default function LocationSearchBar({ onSelectDestination, onPickOnMap, on
         <input
           type="text"
           value={query}
+          aria-label="Cari lokasi tujuan di Palembang"
           onFocus={() => setOpen(true)}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -362,7 +362,13 @@ export default function LocationSearchBar({ onSelectDestination, onPickOnMap, on
 
             {!parsedCoord && query.trim().length >= 3 && !searchingOnline && combinedResults.length === 0 && (
               <div className="px-3 py-2.5 text-[11px] text-slate-500">
-                Lokasi <strong>"{query.trim()}"</strong> belum ditemukan. Coba nama jalan terdekat, tempel link Google Maps, atau pilih langsung di peta.
+                Lokasi <strong>"{query.trim()}"</strong> belum ditemukan. Tekan Enter untuk pencarian lanjutan, tempel link Google Maps, atau pilih langsung di peta.
+              </div>
+            )}
+
+            {hasOsmResults && (
+              <div className="px-3 py-1 bg-slate-50/80 text-[9px] text-slate-400">
+                Hasil pencarian peta: &copy; OpenStreetMap contributors
               </div>
             )}
 

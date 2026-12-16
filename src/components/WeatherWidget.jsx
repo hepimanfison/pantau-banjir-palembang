@@ -10,10 +10,10 @@ import {
 } from 'lucide-react';
 import { getWeatherAlertStatus, getWeatherAgeMinutes } from '../lib/weather';
 
-function formatBmkgPubDate(pubDate) {
-  if (!pubDate) return '';
-  const parsed = new Date(pubDate);
-  if (Number.isNaN(parsed.getTime())) return pubDate;
+function formatBmkgTime(dateStr) {
+  if (!dateStr) return '';
+  const parsed = new Date(dateStr);
+  if (Number.isNaN(parsed.getTime())) return dateStr;
   return parsed.toLocaleString('id-ID', {
     day: '2-digit',
     month: 'short',
@@ -32,11 +32,20 @@ export default function WeatherWidget({ weather, onRefresh }) {
   const ageMin = getWeatherAgeMinutes(weather);
   const isStale = ageMin !== null && ageMin > 60;
   const alertInfo = getWeatherAlertStatus(weather.todayMm, weather.source);
-  const bmkgAlerts = weather.bmkgAlerts || [];
+
+  // Filter peringatan BMKG yang belum melewati waktu expires
+  const nowMs = Date.now();
+  const bmkgAlerts = (weather.bmkgAlerts || []).filter((a) => {
+    if (!a.expires) return true;
+    const exp = Date.parse(a.expires);
+    return !Number.isFinite(exp) || exp > nowMs;
+  });
+
   const primaryAlert = bmkgAlerts[0];
-  const mentionsPalembang = bmkgAlerts.some((a) =>
-    `${a.title || ''} ${a.description || ''}`.toLowerCase().includes('palembang')
-  );
+  const affectsPalembang = bmkgAlerts.some((a) => {
+    if (typeof a.affects_palembang === 'boolean') return a.affects_palembang;
+    return `${a.title || ''} ${a.description || ''}`.toLowerCase().includes('palembang');
+  });
 
   return (
     <section className="fixed top-[84px] right-3 z-20 w-[280px] max-w-[calc(100vw-24px)] bg-white/95 backdrop-blur-md border border-slate-200/80 shadow-lg rounded-2xl overflow-hidden">
@@ -121,50 +130,82 @@ export default function WeatherWidget({ weather, onRefresh }) {
           )}
 
           {primaryAlert ? (
-            <div className="bg-red-50 border border-red-200 rounded-xl overflow-hidden text-[11px] text-red-900">
+            <div
+              className={`rounded-xl overflow-hidden text-[11px] border ${
+                affectsPalembang
+                  ? 'bg-red-50 border-red-200 text-red-900'
+                  : 'bg-amber-50/70 border-amber-200 text-amber-950'
+              }`}
+            >
               <button
                 type="button"
                 onClick={() => setBmkgExpanded((prev) => !prev)}
-                className="w-full text-left p-2.5 hover:bg-red-100/50 transition flex items-start justify-between gap-2"
+                className={`w-full text-left p-2.5 transition flex items-start justify-between gap-2 ${
+                  affectsPalembang ? 'hover:bg-red-100/50' : 'hover:bg-amber-100/40'
+                }`}
               >
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-bold text-red-800">Peringatan Dini BMKG</span>
+                    <span className={`font-bold ${affectsPalembang ? 'text-red-800' : 'text-amber-900'}`}>
+                      Peringatan Dini BMKG
+                    </span>
                     <span
                       className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${
-                        mentionsPalembang
+                        affectsPalembang
                           ? 'bg-red-600 text-white'
-                          : 'bg-amber-200/80 text-amber-900'
+                          : 'bg-amber-200/90 text-amber-900'
                       }`}
                     >
-                      {mentionsPalembang ? 'Kota Palembang' : 'Sumsel Lainnya'}
+                      {affectsPalembang ? 'Palembang terdampak' : 'Wilayah Sumsel lain'}
                     </span>
                   </div>
-                  <p className={`mt-1 text-red-800 leading-snug ${bmkgExpanded ? '' : 'line-clamp-2'}`}>
+                  <p
+                    className={`mt-1 leading-snug ${
+                      affectsPalembang ? 'text-red-800' : 'text-amber-900'
+                    } ${bmkgExpanded ? '' : 'line-clamp-2'}`}
+                  >
                     {primaryAlert.title}
                   </p>
-                  <span className="inline-block mt-1 text-[10px] font-semibold text-red-600 underline">
+                  <span
+                    className={`inline-block mt-1 text-[10px] font-semibold underline ${
+                      affectsPalembang ? 'text-red-700' : 'text-amber-800'
+                    }`}
+                  >
                     {bmkgExpanded
                       ? 'Sembunyikan detail'
                       : `Lihat detail lengkap${bmkgAlerts.length > 1 ? ` (${bmkgAlerts.length})` : ''}`}
                   </span>
                 </div>
-                <span className="p-0.5 text-red-600 shrink-0 mt-0.5">
+                <span className={`p-0.5 shrink-0 mt-0.5 ${affectsPalembang ? 'text-red-600' : 'text-amber-700'}`}>
                   {bmkgExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                 </span>
               </button>
 
               {bmkgExpanded && (
-                <div className="px-2.5 pb-2.5 pt-2 border-t border-red-200/80 space-y-2.5 bg-white/70">
+                <div className="px-2.5 pb-2.5 pt-2 border-t border-slate-200/80 space-y-2.5 bg-white/80">
                   {bmkgAlerts.map((alert, idx) => (
-                    <div key={`${alert.link || alert.title}-${idx}`} className={idx > 0 ? 'pt-2 border-t border-red-100' : ''}>
+                    <div key={`${alert.link || alert.title}-${idx}`} className={idx > 0 ? 'pt-2 border-t border-slate-100' : ''}>
                       {bmkgAlerts.length > 1 && (
-                        <p className="font-bold text-red-900 mb-0.5">{alert.title}</p>
+                        <p className="font-bold text-slate-900 mb-0.5">{alert.title}</p>
                       )}
-                      {alert.pubDate && (
-                        <p className="text-[10px] text-slate-500 flex items-center gap-1 mb-1">
-                          <Clock className="w-3 h-3 shrink-0" />
-                          <span>Rilis: {formatBmkgPubDate(alert.pubDate)}</span>
+                      {(alert.pubDate || alert.expires) && (
+                        <div className="text-[10px] text-slate-500 space-y-0.5 mb-1">
+                          {alert.pubDate && (
+                            <p className="flex items-center gap-1">
+                              <Clock className="w-3 h-3 shrink-0" />
+                              <span>Rilis: {formatBmkgTime(alert.pubDate)}</span>
+                            </p>
+                          )}
+                          {alert.expires && (
+                            <p className="text-slate-600 font-medium">
+                              Berlaku s/d: {formatBmkgTime(alert.expires)}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                      {alert.areaDesc && (
+                        <p className="text-[10px] text-slate-600 mb-1">
+                          <strong>Wilayah:</strong> {alert.areaDesc}
                         </p>
                       )}
                       <p className="text-[11px] text-slate-700 leading-relaxed whitespace-pre-line">
@@ -195,7 +236,7 @@ export default function WeatherWidget({ weather, onRefresh }) {
             </div>
           ) : weather.bmkgStatus === 'empty' ? (
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-2 text-[10px] text-slate-500">
-              Tidak ada peringatan aktif BMKG untuk Sumsel saat dicek.
+              Tidak ada peringatan aktif yang ditemukan saat dicek.
             </div>
           ) : null}
 

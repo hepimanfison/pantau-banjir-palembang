@@ -99,7 +99,12 @@ export default function AboutMethodModal({ isOpen, onClose }) {
             </p>
             <p className="bg-slate-50 border border-slate-200 rounded-xl p-2.5">
               <strong>Kontak koreksi &amp; penghapusan laporan:</strong>{' '}
-              <span className="font-mono text-slate-800">[ISI: email atau formulir kontak pengelola]</span>
+              <a
+                href="mailto:admin.idemu@gmail.com"
+                className="font-mono text-blue-700 hover:underline font-semibold"
+              >
+                admin.idemu@gmail.com
+              </a>
             </p>
           </section>
 
@@ -109,10 +114,32 @@ export default function AboutMethodModal({ isOpen, onClose }) {
               <Phone className="w-4 h-4 text-red-600" />
               Nomor Darurat
             </h3>
-            <p className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-slate-700">
-              Dalam keadaan darurat, hubungi layanan resmi setempat. Verifikasi pengelola:{' '}
-              <span className="font-mono text-slate-800">[ISI: nomor darurat resmi terverifikasi beserta tanggal cek]</span>.
-            </p>
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-slate-700 space-y-1">
+              <p>Dalam keadaan darurat, hubungi layanan resmi setempat:</p>
+              <ul className="list-disc pl-5 space-y-0.5">
+                <li>
+                  <strong>Palembang Siaga (Terpadu Pemkot):</strong>{' '}
+                  <a href="tel:112" className="text-blue-700 font-semibold hover:underline">112</a> (bebas pulsa)
+                </li>
+                <li>
+                  <strong>Call Center BPBD Kota Palembang:</strong>{' '}
+                  <a href="tel:082164473403" className="text-blue-700 font-semibold hover:underline">0821-6447-3403</a>
+                </li>
+                <li>
+                  <strong>Basarnas / Evakuasi SAR:</strong>{' '}
+                  <a href="tel:115" className="text-blue-700 font-semibold hover:underline">115</a> atau{' '}
+                  <a href="tel:0711418351" className="text-blue-700 font-semibold hover:underline">(0711) 418351</a>
+                </li>
+                <li>
+                  <strong>Damkar Kota Palembang:</strong>{' '}
+                  <a href="tel:113" className="text-blue-700 font-semibold hover:underline">113</a> atau{' '}
+                  <a href="tel:0711312011" className="text-blue-700 font-semibold hover:underline">(0711) 312011</a>
+                </li>
+              </ul>
+              <p className="text-[11px] text-slate-500 pt-0.5">
+                Dicek dari kanal resmi Pemkot Palembang &amp; Basarnas pada 16 Des 2026.
+              </p>
+            </div>
           </section>
         </div>
 
