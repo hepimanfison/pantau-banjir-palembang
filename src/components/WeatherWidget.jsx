@@ -22,7 +22,7 @@ function formatBmkgTime(dateStr) {
   }) + ' WIB';
 }
 
-export default function WeatherWidget({ weather, onRefresh }) {
+export default function WeatherWidget({ weather, onRefresh, topOffset = 116 }) {
   const [collapsed, setCollapsed] = useState(
     () => typeof window !== 'undefined' && window.innerWidth < 640
   );
@@ -48,7 +48,7 @@ export default function WeatherWidget({ weather, onRefresh }) {
   });
 
   return (
-    <section className="fixed top-[84px] right-3 z-20 w-[280px] max-w-[calc(100vw-24px)] bg-white/95 backdrop-blur-md border border-slate-200/80 shadow-lg rounded-2xl overflow-hidden">
+    <section style={{ top: `${topOffset}px` }} className="fixed right-3 z-20 w-[280px] max-w-[calc(100vw-24px)] bg-white/95 backdrop-blur-md border border-slate-200/80 shadow-lg rounded-2xl overflow-hidden">
       <div className="px-3.5 py-2.5 bg-gradient-to-r from-sky-50 to-blue-50/70 border-b border-slate-100 flex items-center justify-between">
         <button
           type="button"
@@ -96,7 +96,7 @@ export default function WeatherWidget({ weather, onRefresh }) {
       </div>
 
       {!collapsed && (
-        <div className="p-3.5 space-y-3 max-h-[calc(100vh-180px)] overflow-y-auto custom-scrollbar">
+        <div className="p-3.5 space-y-3 max-h-[calc(100vh-220px)] overflow-y-auto custom-scrollbar">
           <div className={`px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-2 border ${alertInfo.classes}`}>
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>{alertInfo.label}</span>

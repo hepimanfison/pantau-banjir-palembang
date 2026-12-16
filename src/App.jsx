@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Waves, PanelLeft, X, Shield, ChevronLeft, ChevronRight, Layers,
   ChevronDown, MapPin, ShieldCheck, CloudRain, PlusCircle, Crosshair, Navigation, Car, AlertTriangle, Info
@@ -72,6 +72,27 @@ export default function App() {
   const [loginError, setLoginError] = useState('');
 
   const [toast, setToast] = useState(null);
+  const headerRef = useRef(null);
+  const [headerBottom, setHeaderBottom] = useState(116);
+
+  useEffect(() => {
+    const updateOffset = () => {
+      if (!headerRef.current) return;
+      const rect = headerRef.current.getBoundingClientRect();
+      setHeaderBottom(Math.ceil(rect.bottom) + 10);
+    };
+    updateOffset();
+    let ro;
+    if (typeof ResizeObserver !== 'undefined' && headerRef.current) {
+      ro = new ResizeObserver(updateOffset);
+      ro.observe(headerRef.current);
+    }
+    window.addEventListener('resize', updateOffset);
+    return () => {
+      if (ro) ro.disconnect();
+      window.removeEventListener('resize', updateOffset);
+    };
+  }, []);
 
   const showToast = useCallback((message, type = 'info') => {
     setToast({ message, type, id: Date.now() });
@@ -315,7 +336,7 @@ export default function App() {
 
       {/* A1: Persistent Simulation Mode Banner */}
       {isSimMode && (
-        <div className="fixed top-[78px] sm:top-[76px] left-1/2 -translate-x-1/2 z-40 w-[calc(100vw-24px)] max-w-xl bg-amber-400 text-slate-950 border-2 border-amber-600 px-3.5 py-2 rounded-xl shadow-xl flex items-center justify-between gap-2">
+        <div style={{ top: `${headerBottom}px` }} className="fixed left-1/2 -translate-x-1/2 z-40 w-[calc(100vw-24px)] max-w-xl bg-amber-400 text-slate-950 border-2 border-amber-600 px-3.5 py-2 rounded-xl shadow-xl flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <AlertTriangle className="w-4 h-4 shrink-0 text-slate-900" />
             <p className="text-[11px] sm:text-xs font-bold leading-snug">
@@ -334,7 +355,7 @@ export default function App() {
 
       {/* Map Pick Mode Banner */}
       {isPickMode && (
-        <div className="fixed top-28 left-1/2 -translate-x-1/2 z-50 bg-blue-600 text-white px-4 py-2.5 rounded-full shadow-xl flex items-center gap-3">
+        <div style={{ top: `${headerBottom}px` }} className="fixed left-1/2 -translate-x-1/2 z-50 bg-blue-600 text-white px-4 py-2.5 rounded-full shadow-xl flex items-center gap-3">
           <Crosshair className="w-4 h-4 animate-pulse" />
           <span className="text-xs sm:text-sm font-medium">
             {pickPurpose === 'proximity' ? 'Klik titik di peta untuk cek radius 2 km' : 'Klik lokasi banjir di peta'}
@@ -353,7 +374,7 @@ export default function App() {
       )}
 
       {/* Floating Header */}
-      <header className="fixed top-3 left-3 right-3 z-30 pointer-events-none">
+      <header ref={headerRef} className="fixed top-3 left-3 right-3 z-30 pointer-events-none">
         <div className="pointer-events-auto bg-white/95 backdrop-blur-md border border-slate-200/80 shadow-lg rounded-2xl px-3 py-2 sm:px-3.5 sm:py-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <button
@@ -436,7 +457,8 @@ export default function App() {
 
       {/* Collapsible Left Sidebar */}
       <aside
-        className={`fixed top-[120px] sm:top-[84px] left-3 bottom-[84px] lg:bottom-[232px] w-[320px] max-w-[calc(100vw-24px)] z-30 lg:z-20 transition-transform duration-300 flex flex-col ${
+        style={{ top: `${headerBottom}px` }}
+        className={`fixed left-3 bottom-[84px] lg:bottom-[232px] w-[320px] max-w-[calc(100vw-24px)] z-30 lg:z-20 transition-transform duration-300 flex flex-col ${
           sidebarOpenMobile ? 'translate-x-0' : '-translate-x-[350px]'
         } ${sidebarCollapsedDesktop ? 'lg:-translate-x-[332px]' : 'lg:translate-x-0'}`}
       >
@@ -609,7 +631,7 @@ export default function App() {
         )}
       </section>
 
-      <WeatherWidget weather={weather} onRefresh={() => { loadWeather(); showToast('Data cuaca diperbarui.', 'info'); }} />
+      <WeatherWidget weather={weather} topOffset={headerBottom} onRefresh={() => { loadWeather(); showToast('Data cuaca diperbarui.', 'info'); }} />
 
       {!selectedReport && !userLocation && (
         <RainSimulatorPanel
