@@ -128,10 +128,10 @@ describe('Membaca berita', () => {
     await hasil();
     expect(b.log.gemini).toHaveLength(0);
   });
-  it('AI gagal: dicoba lagi maksimal 3 kali', async () => {
+  it('AI gagal: dicoba lagi maksimal 12 kali', async () => {
     aiKirim = () => new Response('', { status: 429 });
-    for (let i = 0; i < 5; i += 1) await hasil();
-    expect(b.log.gemini).toHaveLength(3);
+    for (let i = 0; i < 14; i += 1) await hasil();
+    expect(b.log.gemini).toHaveLength(12);
     expect(b.db.berita_dicek[0].hasil).toBe('gagal');
   });
   it('lebih dari 4 titik baru: sisanya dilanjutkan di jalan berikutnya, tanpa melewati batas 50 panggilan', async () => {

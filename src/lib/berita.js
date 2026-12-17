@@ -21,7 +21,8 @@ const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 const BERITA_PER_JALAN = 4;
 const AI_PER_JALAN = 2;
 const USULAN_PER_JALAN = 4;
-const PERCOBAAN_MAKS = 3;
+// Gemini kadang kelebihan beban (503): 12 kali = sekitar 3 jam
+const PERCOBAAN_MAKS = 12;
 const JEDA_TOLAK_MS = 60 * 24 * 60 * 60 * 1000;
 const SESI_LOKASI_MS = 10 * 60 * 1000;
 const HARI_MS = 24 * 60 * 60 * 1000;
@@ -272,7 +273,7 @@ export async function periksaBerita(env, rest) {
   );
   if (env.GEMINI_API_KEY) {
     const antre = (await rest(
-      env, `berita_dicek?hasil=eq.baru&percobaan=lt.${PERCOBAAN_MAKS}&select=*&order=terbit.desc&limit=${BERITA_PER_JALAN}`
+      env, `berita_dicek?hasil=eq.baru&percobaan=lt.${PERCOBAAN_MAKS}&select=*&order=percobaan.asc,terbit.desc&limit=${BERITA_PER_JALAN}`
     )) || [];
     for (const b of antre) {
       if (hitung.ai >= AI_PER_JALAN) break;
