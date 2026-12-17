@@ -236,7 +236,7 @@ export function teksUsulan(u) {
     u.url || '',
     u.latitude != null
       ? `\nPerkiraan lokasi: https://www.google.com/maps?q=${u.latitude},${u.longitude}\nCek dulu pin-nya. Untuk jalan yang panjang, geser ke bagian yang tergenang.`
-      : '\nLokasinya tidak ditemukan otomatis. Tentukan dulu sebelum ditambahkan.'
+      : `\nLokasinya tidak ditemukan otomatis. Cari: https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${u.nama}, Palembang`)}\nLalu ketuk Tentukan lokasi dan kirim pin-nya.`
   ].filter(Boolean).join('\n');
 }
 

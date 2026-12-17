@@ -16,7 +16,7 @@ const KATA_KUNCI = {
   'hs-kasnariansyah': ['kasnariansyah'],
   'hs-kambang-iwak': ['kambang iwak', 'tasik'],
   'hs-salim-batubara': ['mayor salim batubara', 'salim batubara'],
-  'hs-burlian-palimo': ['palimo', 'siti fatimah'],
+  'hs-burlian-palimo': ['palimo', 'siti fatimah', 'km 5', 'km5', 'kilometer 5', 'pal 5'],
   'hs-burlian-da': ['darma agung'],
   'hs-burlian-damri': ['damri'],
   'hs-veteran': ['veteran'],

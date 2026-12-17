@@ -65,6 +65,8 @@ describe('Mengenali titik yang sudah ada', () => {
   });
   it('nama mirip tidak tertukar, ruas panjang dianggap umum', () => {
     expect(kenaliTitik('Jalan Bay Salim Batubara').ids).toEqual(['hs-bay-salim']);
+    expect(kenaliTitik('Kilometer 5').ids).toEqual(['hs-burlian-palimo']);
+    expect(kenaliTitik('Kilometer 12')).toEqual({});
     expect(kenaliTitik('Jalan Kolonel H. Burlian')).toEqual({ umum: true });
     expect(kenaliTitik('Jalan Jenderal Sudirman')).toEqual({});
     expect(kenaliTitik('Jalan Macan Kumbang')).toEqual({});
@@ -197,6 +199,7 @@ describe('Keputusan pengelola', () => {
     peta = [];
     const id = await usulan();
     expect(pesan('sendMessage')[0].reply_markup.inline_keyboard.flat().map((t) => t.callback_data.split(':')[1])).toEqual(['geser', 'abaikan']);
+    expect(pesan('sendMessage')[0].text).toContain('query=Jalan%20Macan%20Kumbang%2C%20Palembang');
     await ketuk('tambah', id);
     expect(tambahan()).toHaveLength(0);
   });
