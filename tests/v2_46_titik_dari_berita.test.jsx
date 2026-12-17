@@ -14,7 +14,7 @@ const kini = new Date('2026-12-17T21:00:00+07:00');
 let b; let halaman; let peta; let ai; let aiKirim;
 const item = (judul, url, x = '', tgl = 'Thu, 17 Dec 2026 10:00:00 +0700') =>
   `<item><title><![CDATA[${judul}]]></title><link>${url}</link><description>${x}</description><pubDate>${tgl}</pubDate></item>`;
-const U = 'https://sumselupdate.com/banjir-palembang/';
+const U = 'https://www.detik.com/sumbagsel/berita/banjir-palembang/';
 const p = (t) => `<html><p>${t}</p></html>`;
 const ISI = 'Hujan deras membuat Jalan Macan Kumbang di Palembang tergenang setinggi lutut orang dewasa. Genangan juga terlihat di Jalan Pipa Reja.';
 const jalan = (secret = 'cron') =>
@@ -41,7 +41,7 @@ beforeEach(() => {
   aiKirim = () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(ai) }] } }] }));
   b.state.gemini = () => aiKirim();
   b.state.luar = (url) => {
-    if (url.href === 'https://sumselupdate.com/feed/') return new Response(`<rss>${b.rss}</rss>`);
+    if (url.href === 'https://www.detik.com/sumbagsel/rss') return new Response(`<rss>${b.rss}</rss>`);
     if (url.hostname === 'nominatim.openstreetmap.org') return new Response(JSON.stringify(peta));
     if (halaman[url.href]) return new Response(halaman[url.href]);
     return new Response('', { status: 503 });
@@ -79,7 +79,7 @@ describe('Membaca berita', () => {
     const s = SUMBER_RSS[1];
     const x = saringRss(item('Harga emas naik', U) + item('Banjir', 'https://jahat.test/a') + item('Banjir', 'javascript:alert(1)') +
       item('Banjir &amp; macet', `${U}?utm=1`), s);
-    expect(x).toEqual([{ url: U, judul: 'Banjir & macet', media: 'Sumsel Update', terbit: '2026-12-17' }]);
+    expect(x).toEqual([{ url: U, judul: 'Banjir & macet', media: 'detikSumbagsel', terbit: '2026-12-17' }]);
   });
   it('titik lama diperbarui otomatis, titik baru hanya jadi usulan ke pengelola', async () => {
     const r = await hasil();
@@ -141,7 +141,7 @@ describe('Keputusan pengelola', () => {
     const id = await usulan();
     await ketuk('tambah', id);
     expect(tambahan()).toEqual([expect.objectContaining({ name: 'Jalan Macan Kumbang', lat: -2.97, lng: 104.725 })]);
-    expect(teksSumber(tambahan()[0])).toBe('Diberitakan tergenang 17 Des 2026 (Sumsel Update)');
+    expect(teksSumber(tambahan()[0])).toBe('Diberitakan tergenang 17 Des 2026 (detikSumbagsel)');
     expect(HISTORICAL_HOTSPOTS).toHaveLength(27);
     expect(b.db.admin_audit_logs[0]).toMatchObject({ actor_id: 'adm', action: 'titik_tambah_telegram' });
     await ketuk('batal', id);
@@ -149,7 +149,7 @@ describe('Keputusan pengelola', () => {
   });
   it('titik yang sudah ditambahkan dikenali di berita berikutnya', async () => {
     await ketuk('tambah', await usulan());
-    const U2 = 'https://sumselupdate.com/kedua/';
+    const U2 = 'https://www.detik.com/sumbagsel/berita/kedua/';
     vi.setSystemTime(new Date(+kini + 86400000));
     halaman[U2] = p(ISI); ai.tanggal = '2026-12-18'; ai.lokasi.length = 1;
     b.rss = item('Banjir lagi', U2, 'Palembang', 'Fri, 18 Dec 2026 10:00:00 +0700');

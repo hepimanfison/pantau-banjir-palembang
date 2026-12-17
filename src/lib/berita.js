@@ -10,7 +10,8 @@ import { titikRawanTerdekat } from './potensiBanjir.js';
 
 export const SUMBER_RSS = [
   { media: 'Antara Sumsel', url: 'https://sumsel.antaranews.com/rss/terkini.xml', host: 'sumsel.antaranews.com' },
-  { media: 'Sumsel Update', url: 'https://sumselupdate.com/feed/', host: 'sumselupdate.com' },
+  { media: 'detikSumbagsel', url: 'https://www.detik.com/sumbagsel/rss', host: 'www.detik.com' },
+  { media: 'Sripoku', url: 'https://palembang.tribunnews.com/rss', host: 'palembang.tribunnews.com' },
   { media: 'Tribun Sumsel', url: 'https://sumsel.tribunnews.com/rss', host: 'sumsel.tribunnews.com' }
 ];
 const USER_AGENT = 'Mozilla/5.0 (compatible; JingokBanyu/2.46; +https://pantau-banjir-palembang.pages.dev)';
@@ -58,7 +59,7 @@ export function saringRss(xml, sumber) {
 async function ambil(url) {
   const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(10000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return (await res.text()).slice(0, 600000);
+  return (await res.text()).slice(0, 300000);
 }
 
 const isiBerita = (html) =>
