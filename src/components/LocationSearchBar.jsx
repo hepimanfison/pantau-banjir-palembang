@@ -6,7 +6,8 @@ import {
   PALEMBANG_LANDMARKS
 } from '../lib/geo';
 
-const LOCAL_PLACES = [
+// Fungsi, bukan konstanta: titik dari berita bisa masuk setelah halaman terbuka
+const tempatLokal = () => [
   ...PALEMBANG_LANDMARKS.map((p) => ({
     id: p.id,
     name: p.name,
@@ -18,7 +19,7 @@ const LOCAL_PLACES = [
   ...HISTORICAL_HOTSPOTS.map((hs) => ({
     id: hs.id,
     name: hs.name,
-    sub: `${hs.subDas} • Titik Rawan Historis`,
+    sub: `${hs.subDas} • Titik Rawan`,
     lat: hs.lat,
     lng: hs.lng,
     kind: 'Rawan'
@@ -82,8 +83,8 @@ export default function LocationSearchBar({ onSelectDestination, onPickOnMap, on
 
   const localMatches = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return LOCAL_PLACES.slice(0, 5);
-    return LOCAL_PLACES.filter(
+    if (!q) return tempatLokal().slice(0, 5);
+    return tempatLokal().filter(
       (item) =>
         item.name.toLowerCase().includes(q) ||
         item.sub.toLowerCase().includes(q)

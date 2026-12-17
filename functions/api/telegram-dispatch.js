@@ -1,5 +1,6 @@
 import { verifyAdminJwt } from '../../src/lib/adminAuth.js';
 import { classifyBmkgAlertRegion } from '../../src/lib/bmkgRegion.js';
+import { muatTitikRawan } from '../../src/lib/titikRawan.js';
 import { ambilNilaiHujan, angkaMm, titikRawanDalamRadius } from '../../src/lib/potensiBanjir.js';
 import { purgeOldIdentifiers, cleanupOrphanPhotos } from '../../src/lib/serverSecurity.js';
 
@@ -250,6 +251,7 @@ export async function onRequestPost(context) {
     const nilai = subs.some((sub) => sub.notify_model) ? await ambilNilaiHujan() : null;
     const potensiAkun = new Map();
     if (nilai?.potensi) {
+      await muatTitikRawan(env, supabaseRest);
       for (const sub of subs) {
         // Kolom belum ada (migrasi V2.40 belum jalan): jangan kirim, supaya tidak berulang tiap 15 menit
         if (!sub.notify_model || sub.last_potensi_at === undefined) continue;

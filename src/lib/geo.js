@@ -1,7 +1,7 @@
 import { TANGGAL_TINJAU_TITIK } from './titikRawan.js';
 import { AMBANG_3JAM_MM, angkaMm } from './potensiBanjir.js';
 
-export { HISTORICAL_HOTSPOTS, teksSumber } from './titikRawan.js';
+export { HISTORICAL_HOTSPOTS, gabungTitik, teksSumber } from './titikRawan.js';
 export { DEKAT_TITIK_RAWAN_KM, titikRawanTerdekat } from './potensiBanjir.js';
 
 // Di tengah sebaran titik rawan, supaya kelihatan semua di layar HP
@@ -15,7 +15,7 @@ export const RISK_STYLE_MAP = {
 };
 
 export const HOTSPOT_THRESHOLD_META = {
-  sumber_titik: `Daftar prioritas Pemkot Palembang dan pemberitaan banjir 2026, ditinjau ${TANGGAL_TINJAU_TITIK}`,
+  sumber_titik: `Daftar prioritas Pemkot Palembang dan pemberitaan banjir 2026, ditinjau ${TANGGAL_TINJAU_TITIK}. Tanggal dan titik baru mengikuti berita`,
   sumber_ambang: 'Perkiraan pengembang, belum divalidasi (hanya untuk Mode Simulasi)'
 };
 

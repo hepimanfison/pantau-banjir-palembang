@@ -129,7 +129,7 @@ export async function perbaruiPendukung(env, rest, reportId) {
 // Telegram pengelola
 // ---------------------------------------------------------------------------
 
-async function telegram(env, method, payload) {
+export async function telegram(env, method, payload) {
   const res = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -140,7 +140,7 @@ async function telegram(env, method, payload) {
   return { ok: res.ok && json.ok !== false, result: json.result, error: json.description };
 }
 
-const jamWib = (d = new Date()) =>
+export const jamWib = (d = new Date()) =>
   `${d.toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' })} WIB`;
 
 /** Tombol mengikuti keadaan laporan saat ini, jadi pengelola selalu bisa membatalkan. */
@@ -173,7 +173,7 @@ function teksLaporan(judul, laporan, tambahan) {
   ].filter(Boolean).join('\n');
 }
 
-async function kirimKePengelola(env, rest, { teks, foto, tombol }) {
+export async function kirimKePengelola(env, rest, { teks, foto, tombol }) {
   if (!env.TELEGRAM_BOT_TOKEN) return 0;
   const tujuan = (await rest(env, 'admin_telegram_links?chat_id=not.is.null&select=chat_id')) || [];
   let terkirim = 0;

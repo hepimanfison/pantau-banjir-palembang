@@ -1,4 +1,6 @@
 import { hubungkanPengelola, perbaruiPendukung, tanganiTombolPengelola } from '../../src/lib/moderasi.js';
+import { tanganiTombolTitik, terimaLokasiTitik } from '../../src/lib/berita.js';
+import { muatTitikRawan } from '../../src/lib/titikRawan.js';
 import { classifyBmkgAlertRegion } from '../../src/lib/bmkgRegion.js';
 import { ambilNilaiHujan, angkaMm, titikRawanDalamRadius, titikRawanTerdekat } from '../../src/lib/potensiBanjir.js';
 
@@ -327,6 +329,7 @@ export async function onRequestPost(context) {
   if (incomingSecret !== expectedSecret) {
     return new Response('Unauthorized', { status: 401 });
   }
+  await muatTitikRawan(env, supabaseRest);
 
   let update;
   try {
@@ -345,6 +348,10 @@ export async function onRequestPost(context) {
       const firstName = cq.from?.first_name || 'Warga';
       const data = cq.data || '';
 
+      if (data.startsWith('ttk:')) {
+        await tanganiTombolTitik(env, supabaseRest, cq);
+        return new Response('OK');
+      }
       if (data.startsWith('adm:')) {
         await tanganiTombolPengelola(env, supabaseRest, cq);
         return new Response('OK');
@@ -516,6 +523,10 @@ export async function onRequestPost(context) {
           chat_id: chatId,
           text: `Halo ${firstName}, lokasi tersebut berada di luar cakupan Kota Palembang. Silakan kirim lokasi di dalam wilayah Kota Palembang atau daftar lewat ${SITE_URL}.`
         });
+        return new Response('OK');
+      }
+
+      if (await terimaLokasiTitik(env, supabaseRest, { pengirim: msg.from?.id, chat: chatId, lat, lng })) {
         return new Response('OK');
       }
 

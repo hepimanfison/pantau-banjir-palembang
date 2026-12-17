@@ -67,6 +67,7 @@ export function pasangPetaDasar(map, kandidat, lapor, batasMs = BATAS_TUNGGU_PET
 export default function FloodMap({
   reports,
   riskLayers,
+  versiTitik,
   layerVisibility,
   basemap,
   selectedReportId,
@@ -251,7 +252,7 @@ export default function FloodMap({
 
       const tidalNote = isSimMode && hs.tidalSensitive && musiHighTide ? ' (termasuk faktor pasang Musi)' : '';
       const compareLine = `${evalRes.keterangan}${tidalNote}`;
-      const sumberHtml = hs.sumber
+      const sumberHtml = hs.sumber?.url
         ? `<a href="${hs.sumber.url}" target="_blank" rel="noopener noreferrer" style="color:#1d4ed8;text-decoration:underline;">${escapeHtml(teksSumber(hs))}</a>`
         : escapeHtml(teksSumber(hs));
 
@@ -291,7 +292,8 @@ export default function FloodMap({
       });
       marker.addTo(grp);
     });
-  }, [isSimMode, simDuration, simIntensity, musiHighTide, nilaiHujan, weatherAgeMinutes]);
+  // versiTitik menandai isi HISTORICAL_HOTSPOTS berubah
+  }, [versiTitik, isSimMode, simDuration, simIntensity, musiHighTide, nilaiHujan, weatherAgeMinutes]);
 
   useEffect(() => {
     const grp = groupsRef.current.reports;

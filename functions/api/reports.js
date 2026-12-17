@@ -12,6 +12,7 @@
 
 import { PUBLIC_REPORT_COLUMNS, kabarkanAduan, mintaTinjauanFoto, perbaruiPendukung } from '../../src/lib/moderasi.js';
 import { titikRawanTerdekat } from '../../src/lib/potensiBanjir.js';
+import { muatTitikRawan } from '../../src/lib/titikRawan.js';
 import {
   hmacSha256Hex,
   verifyTurnstileStrict,
@@ -205,6 +206,7 @@ export async function onRequest(context) {
 
       const description = String(body.description || '').trim().slice(0, 500);
       // Dihitung di server: laporan berada <= 500 m dari titik rawan yang terdata
+      await muatTitikRawan(env, supabaseAdminRest);
       const inRiskZone = Boolean(titikRawanTerdekat(lat, lng)?.dekat);
       const expiresAt = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString();
 

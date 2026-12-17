@@ -2,6 +2,7 @@
  * Worker penjadwal JingokBanyu (cron tiap 15 menit)
  * 1. Ambil RSS peringatan dini BMKG + detail CAP untuk Sumatera Selatan, kirim ke POST /api/bmkg.
  * 2. Panggil POST /api/telegram-dispatch (notifikasi + pembersihan data 7 hari).
+ * 3. POST /api/berita-banjir (titik rawan dari berita media lokal).
  *
  * Langkah 2 tetap jalan walau BMKG gagal, supaya laporan warga tidak ikut tertahan.
  */
@@ -82,7 +83,7 @@ async function sinkronBmkg(secret, delays) {
   return panggilSitus('/api/bmkg', secret, { rssXml, detailXmlMap });
 }
 
-export async function jalankan(env, delays = RETRY_DELAYS_MS) {
+export async function jalankan(env, delays = RETRY_DELAYS_MS, { berita = false } = {}) {
   const secret = env?.CRON_SECRET;
   if (!secret) throw new Error('CRON_SECRET belum diisi di Settings Worker ini.');
 
@@ -102,12 +103,21 @@ export async function jalankan(env, delays = RETRY_DELAYS_MS) {
     console.error('Notifikasi Telegram gagal:', err.message);
   }
 
+  if (berita) {
+    try {
+      console.log('Berita:', await panggilSitus('/api/berita-banjir', secret));
+    } catch (err) {
+      gagal.push(err.message);
+      console.error('Pemeriksaan berita gagal:', err.message);
+    }
+  }
+
   // Membuat jalannya jadwal tercatat gagal di Cloudflare > Worker > Cron Events
   if (gagal.length) throw new Error(gagal.join(' | '));
 }
 
 export default {
   async scheduled(_controller, env) {
-    await jalankan(env);
+    await jalankan(env, undefined, { berita: true });
   }
 };

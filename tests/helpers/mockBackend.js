@@ -5,6 +5,8 @@ import { onRequest as upload } from '../../functions/api/upload-photo.js';
 import { onRequest as archive } from '../../functions/api/archive.js';
 import { onRequest as moderation } from '../../functions/api/admin-moderation.js';
 import { onRequestPost as dispatch } from '../../functions/api/telegram-dispatch.js';
+import { onRequestPost as berita } from '../../functions/api/berita-banjir.js';
+import { lupakanTitik } from '../../src/lib/titikRawan.js';
 import { onRequestPost as webhook } from '../../functions/api/telegram-webhook.js';
 
 export const ENV = {
@@ -19,9 +21,11 @@ export const ENV = {
 };
 
 export function createBackend() {
+  lupakanTitik();
   const db = {
     flood_reports: [], flood_report_votes: [], rate_limit_events: [], uploaded_photos: [],
-    report_flags: [], admin_audit_logs: [], telegram_subscriptions: [], telegram_pending_setup: [], admin_telegram_links: []
+    report_flags: [], admin_audit_logs: [], telegram_subscriptions: [], telegram_pending_setup: [], admin_telegram_links: [],
+    titik_rawan_dinamis: [], berita_dicek: [], titik_usulan: []
   };
   const log = { metode: [], telegram: [], gemini: [], deletedPhotos: [], rpc: [], api: [] };
   const usedTokens = new Set();
@@ -42,7 +46,7 @@ export function createBackend() {
       if (v.startsWith('eq.')) return String(val) === v.slice(3);
       if (v.startsWith('gte.')) return val >= v.slice(4);
       if (v.startsWith('gt.')) return val > v.slice(3);
-      if (v.startsWith('lt.')) return val < v.slice(3);
+      if (v.startsWith('lt.')) return typeof val === 'number' ? val < Number(v.slice(3)) : val < v.slice(3);
       if (v.startsWith('in.(')) return v.slice(4, -1).split(',').includes(String(val));
       throw new Error(`Filter tidak dikenal: ${k}=${v}`);
     });
@@ -67,10 +71,15 @@ export function createBackend() {
       const conflict = url.searchParams.get('on_conflict')?.split(',') ||
         (table === 'telegram_pending_setup' ? ['telegram_chat_id'] : null);
       if (conflict) {
+        if (opts.headers.Prefer?.includes('ignore-duplicates')) {
+          const segar = rows.filter((r) => !db[table].some((o) => conflict.every((c) => o[c] === r[c])));
+          db[table].push(...segar.map((r) => (table === 'berita_dicek' ? { hasil: 'baru', percobaan: 0, ...r } : r)));
+          return json([], 201);
+        }
         // Seperti PostgREST: kolom lama yang tidak dikirim tetap dipertahankan
         rows.forEach((r, i) => {
           const lama = db[table].find((o) => conflict.every((c) => o[c] === r[c]));
-          if (lama && table === 'admin_telegram_links') rows[i] = { ...lama, ...r };
+          if (lama && ['admin_telegram_links', 'titik_usulan', 'titik_rawan_dinamis'].includes(table)) rows[i] = { ...lama, ...r };
         });
         db[table] = db[table].filter((o) => !rows.some((r) => conflict.every((c) => o[c] === r[c])));
       }
@@ -126,6 +135,7 @@ export function createBackend() {
       log.api.push(url.pathname);
       return call(url.pathname + url.search, opts);
     }
+    if (state.luar) return state.luar(url, opts);
     return json({}, 503);
   }
 
@@ -133,7 +143,7 @@ export function createBackend() {
     const path = pathname.split('?')[0];
     const handler = {
       '/api/reports': reports, '/api/upload-photo': upload, '/api/archive': archive,
-      '/api/admin-moderation': moderation, '/api/telegram-dispatch': dispatch, '/api/telegram-webhook': webhook
+      '/api/admin-moderation': moderation, '/api/telegram-dispatch': dispatch, '/api/telegram-webhook': webhook, '/api/berita-banjir': berita
     }[path];
     if (path === '/api/bmkg') return json({ ok: true, status: 'ok', alerts: state.bmkg });
     if (!handler) return json({}, 404);

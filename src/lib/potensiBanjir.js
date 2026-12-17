@@ -60,6 +60,7 @@ function jarakKm(lat1, lng1, lat2, lng2) {
   return 12742 * Math.asin(Math.sqrt(a));
 }
 
+/** Di server, panggil muatTitikRawan() lebih dulu supaya titik dari berita ikut dihitung. */
 export function titikRawanDalamRadius(lat, lng, radiusKm) {
   return HISTORICAL_HOTSPOTS
     .map((h) => ({ id: h.id, name: h.name, km: jarakKm(lat, lng, h.lat, h.lng) }))

@@ -53,6 +53,17 @@ Jalankan `supabase/v2_40_potensi_default.sql` **sebelum** deploy kode V2.40.
 - **Aturan potensi** (`src/lib/potensiBanjir.js`): prakiraan GFS >= 7 mm dalam 3 jam, dalam 6 jam ke depan, jeda 12 jam.
 - **Uji balik** Des 2025 - Des 2026 terhadap 8 hari banjir dari berita: 5 tertangkap, sekitar 40 hari peringatan setahun. Aturan dipilih dari data yang sama, jadi kinerja sebenarnya bisa lebih rendah. Tinjau ulang setelah satu musim hujan.
 
+## Titik Rawan dari Berita (V2.46)
+
+Jalankan `supabase/v2_46_titik_dari_berita.sql` **sebelum** deploy kode V2.46. Tidak ada secret baru: memakai `CRON_SECRET`, `GEMINI_API_KEY`, dan bot yang sudah ada.
+
+- Worker penjadwal memanggil `POST /api/berita-banjir` tiap 15 menit. RSS Antara Sumsel, Sumsel Update, dan Tribun Sumsel disaring dengan kata banjir/genangan, lalu paling banyak 2 berita per jalan dibaca Gemini untuk diambil nama jalannya.
+- Titik yang sudah ada: tanggal dan sumber kejadian terbarunya diperbarui otomatis (tabel `titik_rawan_dinamis`, jenis `kabar`).
+- Titik baru: dikirim ke Telegram pengelola dengan tombol *Tambahkan ke peta*, *Ubah lokasi*, dan *Abaikan*. Yang diabaikan tidak diusulkan lagi selama 60 hari.
+- Lokasi yang dilaporkan warga pada 3 hari berbeda dalam 30 hari dan jauh dari titik mana pun juga diusulkan.
+- 26 titik awal tetap ada di `src/lib/titikRawan.js`. Kalau database atau RSS bermasalah, peta tetap memakai daftar itu.
+- Hasil tiap jalan terlihat di log Worker `jingokbanyu-jadwal`, baris `Berita:`.
+
 ## Tinjauan lewat Telegram & Label Dukungan (V2.45)
 
 Jalankan `supabase/v2_45_telegram_pengelola.sql` **sebelum** deploy kode V2.45.

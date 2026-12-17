@@ -1,5 +1,6 @@
 import { supabase, isSupabaseConfigured } from './supabase';
 import { titikRawanTerdekat } from './geo';
+import { KOLOM_TITIK } from './titikRawan';
 
 const STORAGE_KEYS = {
   REPORTS: 'palembang_flood_reports_v2',
@@ -137,6 +138,14 @@ export const DataService = {
     const saved = safeGet(STORAGE_KEYS.REPORTS, null);
     const list = Array.isArray(saved) ? saved : getLocalMockReports();
     return list.filter((r) => this.isReportActiveWindow(r));
+  },
+
+  /** Titik rawan dari berita yang disetujui pengelola, dan tanggal kabar terbaru titik lama. */
+  async fetchTitikDinamis() {
+    if (!isSupabaseConfigured) return [];
+    const { data, error } = await supabase.from('titik_rawan_dinamis').select(KOLOM_TITIK).limit(500);
+    if (error) throw error;
+    return data || [];
   },
 
   async fetchArchiveReports(days = 90) {

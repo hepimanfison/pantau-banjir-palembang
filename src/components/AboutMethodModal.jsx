@@ -72,7 +72,7 @@ export default function AboutMethodModal({ isOpen, onClose }) {
                 <strong>Indikator Pasang Sungai Musi (Open-Meteo Marine):</strong> Estimasi tinggi muka air dihitung dari model pasang global Open-Meteo Marine API (<code>sea_level_height_msl</code>) di Muara Sungsang (<code>-2.15, 105.05</code>) dengan jeda perambatan pasang sekitar <strong>+4 jam</strong> menuju Kota Palembang. <em>Keterbatasan:</em> ketelitian model pasang global terbatas di wilayah pesisir/estuari dangkal dan belum terkalibrasi ke alat ukur fisik AWLR Boom Baru, sehingga ditampilkan sebagai perkiraan rentang jam.
               </li>
               <li>
-<strong>Titik Rawan:</strong> Gabungan daftar prioritas Pemkot Palembang 2026 dan lokasi yang diberitakan tergenang sepanjang 2026 (tiap titik mencantumkan sumbernya). Koordinat dari OpenStreetMap; di ruas jalan yang panjang, titiknya perkiraan. Daftar ini tidak lengkap: jalan yang tidak tercantum juga bisa banjir.
+<strong>Titik Rawan:</strong> Gabungan daftar prioritas Pemkot Palembang 2026 dan lokasi yang diberitakan tergenang sepanjang 2026 (tiap titik mencantumkan sumbernya). Berita media lokal diperiksa otomatis tiap 15 menit: tanggal kejadian terbaru di titik lama diperbarui otomatis, sedangkan titik baru ditambahkan setelah disetujui pengelola. Koordinat dari OpenStreetMap; di ruas jalan yang panjang, titiknya perkiraan. Daftar ini tidak lengkap: jalan yang tidak tercantum juga bisa banjir.
               </li>
               <li>
                 <strong>Laporan Warga:</strong> Dikirim secara sukarela oleh pengguna. Ketidakhadiran laporan tidak berarti jalan bebas banjir.

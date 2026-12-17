@@ -46,6 +46,7 @@ import {
   getSeverityMeta,
   HISTORICAL_HOTSPOTS,
   HOTSPOT_THRESHOLD_META,
+  gabungTitik,
   teksSumber,
   evaluateHotspotRisk,
   getHotspotPassability
@@ -274,6 +275,20 @@ export default function App() {
     return sorted.filter((r) => r.status === 'active' && r.severity === activeFilter);
   }, [reports, activeFilter]);
 
+  // Titik dari berita ditambahkan ke daftar bawaan; kalau gagal dimuat, 26 titik awal tetap tampil
+  const [versiTitik, setVersiTitik] = useState(0);
+  useEffect(() => {
+    let batal = false;
+    DataService.fetchTitikDinamis()
+      .then((baris) => {
+        if (batal || !baris.length) return;
+        gabungTitik(baris);
+        setVersiTitik((v) => v + 1);
+      })
+      .catch(() => {});
+    return () => { batal = true; };
+  }, []);
+
   const weatherAgeMinutes = useMemo(() => getWeatherAgeMinutes(weather), [weather]);
   const hotspotEvaluations = useMemo(() => {
     return HISTORICAL_HOTSPOTS.map((hs) => {
@@ -286,7 +301,8 @@ export default function App() {
       const rank = { flood: 0, watch: 1, safe: 2, unavailable: 3 };
       return (rank[a.eval.level] ?? 9) - (rank[b.eval.level] ?? 9);
     });
-  }, [isSimMode, simDuration, simIntensity, musiHighTide, weatherAgeMinutes, weather.potensiHujan]);
+  // versiTitik menandai isi HISTORICAL_HOTSPOTS berubah
+  }, [versiTitik, isSimMode, simDuration, simIntensity, musiHighTide, weatherAgeMinutes, weather.potensiHujan]);
 
   const hotspotSummary = useMemo(() => ({
     flood: hotspotEvaluations.filter((h) => h.eval.level === 'flood').length,
@@ -505,6 +521,7 @@ export default function App() {
         <FloodMap
           reports={filteredReports}
           riskLayers={riskLayers}
+          versiTitik={versiTitik}
           layerVisibility={layerVisibility}
           basemap={basemap}
           selectedReportId={selectedReportId}

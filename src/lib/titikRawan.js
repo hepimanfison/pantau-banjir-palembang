@@ -31,7 +31,7 @@ const titik = (t) => ({ thresholdMm: AMBANG_SIMULASI_UMUM, tidalSensitive: false
 
 export const TANGGAL_TINJAU_TITIK = '16 Des 2026';
 
-export const HISTORICAL_HOTSPOTS = [
+const TITIK_AWAL = [
   // --- Diberitakan banjir 4 Desember 2026 ---
   titik({ id: 'hs-angkatan-66', name: 'Jl. Angkatan 66 & Jl. Jambu', subDas: 'Kec. Kemuning', lat: -2.9472, lng: 104.7526, estDepthCm: 'lutut hingga pinggang orang dewasa', sumber: DETIK_4DES }),
   titik({ id: 'hs-pipa-reja', name: 'Jl. Pipa Reja', subDas: 'Kec. Kemuning', lat: -2.9446, lng: 104.7507, cause: 'Luapan sungai kecil di akses jalan.', sumber: DETIK_4DES }),
@@ -65,10 +65,55 @@ export const HISTORICAL_HOTSPOTS = [
   titik({ id: 'hs-parameswara', name: 'Jl. Demang Lebar Daun (Simpang Parameswara)', subDas: 'Sub-DAS Lambidaro', lat: -2.9926, lng: 104.7268, thresholdMm: 48, cause: 'Luapan saluran drainase sisi barat menuju kawasan Bukit Lama.', sumber: null })
 ];
 
+/**
+ * Daftar yang dipakai peta, bot, dan cek rute: 26 titik awal + titik dari berita yang disetujui pengelola.
+ * Isinya diganti di tempat oleh gabungTitik(), jadi semua pemakai melihat daftar yang sama.
+ */
+export const HISTORICAL_HOTSPOTS = [...TITIK_AWAL];
+
+const angkaSah = (v, min, max) => typeof v === 'number' && v >= min && v <= max;
+
+export function gabungTitik(baris = []) {
+  const sah = (Array.isArray(baris) ? baris : []).filter((b) => b?.id && b.media && /^\d{4}-\d{2}-\d{2}$/.test(b.tanggal || ''));
+  const sumber = (b) => ({ media: b.media, tanggal: b.tanggal, url: /^https:\/\//.test(b.url || '') ? b.url : null, sifat: b.sifat });
+  const kabar = new Map(sah.filter((b) => b.jenis === 'kabar').map((b) => [b.id, b]));
+  const awal = TITIK_AWAL.map((t) => {
+    const k = kabar.get(t.id);
+    if (!k || (t.sumber && t.sumber.tanggal >= k.tanggal)) return t;
+    return { ...t, sumber: sumber(k), estDepthCm: k.kedalaman || t.estDepthCm };
+  });
+  const baru = sah
+    .filter((b) => b.jenis === 'baru' && b.nama && angkaSah(b.latitude, -3.2, -2.8) && angkaSah(b.longitude, 104.5, 105))
+    .map((b) => titik({
+      id: b.id, name: b.nama, subDas: 'Kota Palembang', lat: b.latitude, lng: b.longitude,
+      estDepthCm: b.kedalaman || null, sumber: sumber(b), dinamis: true
+    }));
+  HISTORICAL_HOTSPOTS.splice(0, HISTORICAL_HOTSPOTS.length, ...awal, ...baru);
+  return HISTORICAL_HOTSPOTS;
+}
+
+export const KOLOM_TITIK = 'id,jenis,nama,latitude,longitude,kedalaman,sifat,media,url,tanggal';
+const SIMPAN_MS = 5 * 60 * 1000;
+let dimuatPada = 0;
+export const lupakanTitik = () => { dimuatPada = 0; gabungTitik([]); };
+
+/** Server: muat titik dari database, paling sering tiap 5 menit. Kalau gagal, daftar terakhir tetap dipakai. */
+export async function muatTitikRawan(env, rest, paksa = false) {
+  if (!paksa && Math.abs(Date.now() - dimuatPada) < SIMPAN_MS) return;
+  try {
+    gabungTitik(await rest(env, `titik_rawan_dinamis?aktif=eq.true&select=${KOLOM_TITIK}&limit=500`));
+    dimuatPada = Date.now();
+  } catch (err) {
+    console.error('Titik dari database gagal dimuat:', err?.message);
+  }
+}
+
 const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 export function teksSumber(hs) {
   if (!hs.sumber) return 'Daftar lama situs, belum ada berita 2026 yang ditemukan';
   const [y, m, d] = hs.sumber.tanggal.split('-').map(Number);
   const tanggal = `${d} ${BULAN[m - 1]} ${y}`;
+  if (hs.sumber.sifat === 'warga') return `Sering dilaporkan warga, terakhir ${tanggal}`;
+  if (hs.sumber.sifat === 'daftar') return `Disebut di daftar lokasi rawan ${tanggal} (${hs.sumber.media})`;
   return hs.sumber === PEMKOT ? `Prioritas Pemkot Palembang (${tanggal})` : `Diberitakan tergenang ${tanggal} (${hs.sumber.media})`;
 }
