@@ -8,17 +8,19 @@ import { jamWib, kirimKePengelola, telegram } from './moderasi.js';
 import { HISTORICAL_HOTSPOTS, muatTitikRawan } from './titikRawan.js';
 import { titikRawanTerdekat } from './potensiBanjir.js';
 
+// Sumsel Update, Tribun Sumsel, dan Sripoku menolak akses dari server (HTTP 403), jadi tidak dipakai
 export const SUMBER_RSS = [
   { media: 'Antara Sumsel', url: 'https://sumsel.antaranews.com/rss/terkini.xml', host: 'sumsel.antaranews.com' },
   { media: 'detikSumbagsel', url: 'https://www.detik.com/sumbagsel/rss', host: 'www.detik.com' },
-  { media: 'Sripoku', url: 'https://palembang.tribunnews.com/rss', host: 'palembang.tribunnews.com' },
-  { media: 'Tribun Sumsel', url: 'https://sumsel.tribunnews.com/rss', host: 'sumsel.tribunnews.com' }
+  // Berita nasional: hanya yang judul/ringkasannya menyebut Palembang
+  { media: 'CNN Indonesia', url: 'https://www.cnnindonesia.com/nasional/rss', host: 'www.cnnindonesia.com', nasional: true }
 ];
 const USER_AGENT = 'Mozilla/5.0 (compatible; JingokBanyu/2.46; +https://pantau-banjir-palembang.pages.dev)';
 const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 // Batas paket gratis Cloudflare: 50 panggilan keluar per permintaan
-const BERITA_PER_JALAN = 2;
-const USULAN_PER_JALAN = 5;
+const BERITA_PER_JALAN = 4;
+const AI_PER_JALAN = 2;
+const USULAN_PER_JALAN = 4;
 const PERCOBAAN_MAKS = 3;
 const JEDA_TOLAK_MS = 60 * 24 * 60 * 60 * 1000;
 const SESI_LOKASI_MS = 10 * 60 * 1000;
@@ -43,6 +45,7 @@ export function saringRss(xml, sumber) {
     const judul = polos(ambil('title')).slice(0, 200);
     const ringkas = `${judul} ${polos(ambil('description'))}`;
     if (!/banjir|genangan|tergenang|terendam/i.test(ringkas)) continue;
+    if (sumber.nasional && !/palembang/i.test(ringkas)) continue;
     const terbit = Date.parse(polos(ambil('pubDate')));
     let tautan;
     try {
@@ -157,6 +160,7 @@ async function ajukanUsulan(env, rest, usulan, kunci, isi) {
 async function prosesBerita(env, rest, berita, usulan, hitung) {
   const isi = isiBerita(await ambil(berita.url));
   if (!/palembang/i.test(`${berita.judul} ${isi}`)) return 'bukan-palembang';
+  hitung.ai += 1;
   const { jenis, tanggal, lokasi } = periksaHasilAi(await bacaDenganAi(env, berita, isi), berita, isi);
   if (jenis === 'lain') return 'lain';
 
@@ -236,7 +240,7 @@ export function teksUsulan(u) {
 }
 
 async function kirimUsulan(env, rest) {
-  const antre = (await rest(env, 'titik_usulan?status=eq.menunggu&terkirim=eq.false&select=*&limit=5')) || [];
+  const antre = (await rest(env, 'titik_usulan?status=eq.menunggu&terkirim=eq.false&select=*&limit=4')) || [];
   let terkirim = 0;
   for (const u of antre) {
     if (!(await kirimKePengelola(env, rest, { teks: teksUsulan(u), tombol: tombolUsulan(u) }))) continue;
@@ -247,7 +251,7 @@ async function kirimUsulan(env, rest) {
 }
 
 export async function periksaBerita(env, rest) {
-  const hitung = { rss: {}, berita: 0, kabar: 0, usulan: 0, terkirim: 0, gagal: [] };
+  const hitung = { rss: {}, berita: 0, ai: 0, kabar: 0, usulan: 0, terkirim: 0, gagal: [] };
   await muatTitikRawan(env, rest, true);
   const temuan = (await Promise.all(SUMBER_RSS.map(async (s) => {
     try {
@@ -271,6 +275,7 @@ export async function periksaBerita(env, rest) {
       env, `berita_dicek?hasil=eq.baru&percobaan=lt.${PERCOBAAN_MAKS}&select=*&order=terbit.desc&limit=${BERITA_PER_JALAN}`
     )) || [];
     for (const b of antre) {
+      if (hitung.ai >= AI_PER_JALAN) break;
       let ubah;
       try {
         ubah = { hasil: await prosesBerita(env, rest, b, usulan, hitung) };

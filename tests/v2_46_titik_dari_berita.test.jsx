@@ -81,6 +81,21 @@ describe('Membaca berita', () => {
       item('Banjir &amp; macet', `${U}?utm=1`), s);
     expect(x).toEqual([{ url: U, judul: 'Banjir & macet', media: 'detikSumbagsel', terbit: '2026-12-17' }]);
   });
+  it('sumber nasional: hanya yang menyebut Palembang', () => {
+    const n = SUMBER_RSS.find((s) => s.nasional);
+    const u = `https://${n.host}/nasional/1`;
+    expect(saringRss(item('Banjir Jakarta', u), n)).toHaveLength(0);
+    expect(saringRss(item('Banjir Palembang', u), n)).toHaveLength(1);
+  });
+  it('berita non-Palembang tidak menghabiskan jatah; AI tetap paling banyak 2 berita per jalan', async () => {
+    b.rss = '';
+    for (let i = 0; i < 4; i += 1) {
+      const url = `${U}${i}`;
+      halaman[url] = i < 2 ? p('Banjir merendam tiga desa di Kabupaten Musi Rawas Utara.') : p(ISI);
+      b.rss += item(`Banjir ${i}`, url);
+    }
+    expect(await hasil()).toMatchObject({ berita: 4, ai: 2 });
+  });
   it('titik lama diperbarui otomatis, titik baru hanya jadi usulan ke pengelola', async () => {
     const r = await hasil();
     expect(r).toMatchObject({ ok: true, berita: 1, kabar: 1, usulan: 1, terkirim: 1, gagal: [] });
@@ -119,14 +134,14 @@ describe('Membaca berita', () => {
     expect(b.log.gemini).toHaveLength(3);
     expect(b.db.berita_dicek[0].hasil).toBe('gagal');
   });
-  it('lebih dari 5 titik baru: sisanya dilanjutkan di jalan berikutnya, tanpa melewati batas 50 panggilan', async () => {
+  it('lebih dari 4 titik baru: sisanya dilanjutkan di jalan berikutnya, tanpa melewati batas 50 panggilan', async () => {
     const nama = ['Satu', 'Dua', 'Tiga', 'Empat', 'Lima', 'Enam', 'Tujuh'].map((n) => `Jalan Uji ${n}`);
     halaman[U] = p(`Banjir di Palembang merendam ${nama.join(', ')}.`);
     ai.lokasi = nama.map((n) => ({ nama: n }));
     const sebelum = b.jaringan.mock.calls.length;
-    expect(await hasil()).toMatchObject({ usulan: 5, terkirim: 5 });
+    expect(await hasil()).toMatchObject({ usulan: 4, terkirim: 4 });
     expect(b.jaringan.mock.calls.length - sebelum).toBeLessThan(45);
-    expect(await hasil()).toMatchObject({ usulan: 2, terkirim: 2 });
+    expect(await hasil()).toMatchObject({ usulan: 3, terkirim: 3 });
     expect(b.db.berita_dicek[0].hasil).toBe('kejadian');
   }, 15000);
   it('semua RSS mati: tetap selesai tanpa mengubah apa pun', async () => {

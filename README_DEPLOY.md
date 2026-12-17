@@ -57,7 +57,7 @@ Jalankan `supabase/v2_40_potensi_default.sql` **sebelum** deploy kode V2.40.
 
 Jalankan `supabase/v2_46_titik_dari_berita.sql` **sebelum** deploy kode V2.46. Tidak ada secret baru: memakai `CRON_SECRET`, `GEMINI_API_KEY`, dan bot yang sudah ada.
 
-- Worker penjadwal memanggil `POST /api/berita-banjir` tiap 15 menit. RSS Antara Sumsel, detikSumbagsel, Sripoku, dan Tribun Sumsel disaring dengan kata banjir/genangan, lalu paling banyak 2 berita per jalan dibaca Gemini untuk diambil nama jalannya.
+- Worker penjadwal memanggil `POST /api/berita-banjir` tiap 15 menit. RSS Antara Sumsel, detikSumbagsel, dan CNN Indonesia disaring dengan kata banjir/genangan, lalu paling banyak 2 berita per jalan dibaca Gemini untuk diambil nama jalannya.
 - Titik yang sudah ada: tanggal dan sumber kejadian terbarunya diperbarui otomatis (tabel `titik_rawan_dinamis`, jenis `kabar`).
 - Titik baru: dikirim ke Telegram pengelola dengan tombol *Tambahkan ke peta*, *Ubah lokasi*, dan *Abaikan*. Yang diabaikan tidak diusulkan lagi selama 60 hari.
 - Lokasi yang dilaporkan warga pada 3 hari berbeda dalam 30 hari dan jauh dari titik mana pun juga diusulkan.
