@@ -103,4 +103,4 @@ Contributions, bug reports, security feedback, and localization improvements are
 
 ## License
 
-This project is licensed under the [MIT License](https://www.google.com/search?q=LICENSE).
+This project is licensed under the [MIT License](LICENSE).
