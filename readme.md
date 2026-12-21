@@ -2,7 +2,7 @@
 
 A community-driven, real-time flood monitoring and early-warning web application for Palembang, South Sumatra, Indonesia. **JingokBanyu** combines official weather alerts, Musi River tidal propagation estimates, hotspot rainfall forecasts, route flood-corridor checks, and crowdsourced citizen reporting into a lightweight, low-cost civic-tech stack.
 
-**Live demo:** [https://pantau-banjir-palembang.pages.dev](https://www.google.com/search?q=https%3A%2F%2Fpantau-banjir-palembang.pages.dev)
+**Live demo:** [https://pantau-banjir-palembang.pages.dev](https://pantau-banjir-palembang.pages.dev)
 
 ## Why This Project Exists
 
@@ -103,4 +103,4 @@ Contributions, bug reports, security feedback, and localization improvements are
 
 ## License
 
-Add your preferred open-source license (for example, MIT) in a `LICENSE` file at the root of this repository before distributing.
+This project is licensed under the [MIT License](https://www.google.com/search?q=LICENSE).
